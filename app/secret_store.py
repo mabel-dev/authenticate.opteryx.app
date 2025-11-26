@@ -19,8 +19,28 @@ import os
 from typing import Optional
 from typing import Tuple
 
+import requests
 from google.api_core import exceptions as gcp_exceptions  # type: ignore
 from google.cloud import secretmanager  # type: ignore
+
+
+def _metadata_project() -> Optional[str]:
+    """Try to retrieve the project-id from GCE/Cloud Run metadata server.
+
+    Returns None if metadata is not reachable or the request fails.
+    """
+    try:
+        # Metadata server requires the header Metadata-Flavor: Google
+        r = requests.get(
+            "http://metadata.google.internal/computeMetadata/v1/project/project-id",
+            headers={"Metadata-Flavor": "Google"},
+            timeout=0.5,
+        )
+        if r.status_code == 200:
+            return r.text.strip()
+    except Exception:
+        return None
+    return None
 
 
 def _detect_project() -> Optional[str]:
@@ -29,11 +49,15 @@ def _detect_project() -> Optional[str]:
     Checks common variants used in the repo: `GCP_PROJECT_ID`, `GCP_PROJECT`, and
     `GOOGLE_CLOUD_PROJECT`.
     """
-    return (
+    env = (
         os.environ.get("GCP_PROJECT_ID")
         or os.environ.get("GCP_PROJECT")
         or os.environ.get("GOOGLE_CLOUD_PROJECT")
     )
+    if env:
+        return env
+    # Fall back to metadata server if available
+    return _metadata_project()
 
 
 def get_secret_backend() -> tuple[str, Optional[object], Optional[str]]:
@@ -44,22 +68,11 @@ def get_secret_backend() -> tuple[str, Optional[object], Optional[str]]:
     client is either the GCP Secret Manager client or None. The project value
     is the resolved GCP project id.
     """
-    backend_env = os.environ.get("SECRET_STORE_BACKEND", "").lower()
     project = _detect_project()
-
-    # If explicitly requested a backend of 'gcp', require that a project is present
-    if backend_env == "gcp" and not project:
+    if not project:
         raise RuntimeError(
-            "GCP project environment variable not set; cannot use GCP secret backend"
+            "GCP project could not be detected. Ensure GCP_PROJECT.* env vars are set or metadata server is reachable."
         )
-
-    # If no backend is specified and we don't detect a GCP project, do not silently fall back
-    # to the filesystem - fail loudly to avoid accidental filesystem writes in production.
-    if not backend_env and not project:
-        raise RuntimeError(
-            "No secret backend configured: set SECRET_STORE_BACKEND=gcp or provide GCP_PROJECT.* env vars"
-        )
-
     client = secretmanager.SecretManagerServiceClient()
     return ("gcp", client, project)
 
