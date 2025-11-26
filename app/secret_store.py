@@ -213,12 +213,17 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
                             try:
                                 # When creating the secret here, set the same expiry into the secret metadata
                                 ts_retry = timestamp_pb2.Timestamp()
-                                ts_retry.FromDatetime(datetime.datetime.utcnow() + datetime.timedelta(days=3))
+                                ts_retry.FromDatetime(
+                                    datetime.datetime.utcnow() + datetime.timedelta(days=3)
+                                )
                                 client.create_secret(
                                     request={
                                         "parent": parent,
                                         "secret_id": secret_id,
-                                        "secret": {"replication": {"automatic": {}}, "expire_time": ts_retry},
+                                        "secret": {
+                                            "replication": {"automatic": {}},
+                                            "expire_time": ts_retry,
+                                        },
                                     }
                                 )
                             except Exception:
