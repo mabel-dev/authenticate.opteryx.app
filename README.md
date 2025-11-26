@@ -16,11 +16,29 @@ Local dev
 - Start the app locally with the helper script:
 
 ```bash
+# Create and activate a Python virtual environment and install the package (from the repository root):
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --upgrade pip
+pip install -e .
+
+# or use the provided helper
 ./scripts/venv.sh
+# and run
 ./scripts/run.sh
 ```
 
 Note: The project now uses the `app` package name as canonical. Imports should use `app.*`.
+
+Common pitfall
+- If you try to run `pip install ./app` (or similar) from the repo root or another location, you'll get an error like:
+
+```text
+Invalid requirement: './app'
+Expected package name at the start of dependency specifier
+```
+
+This happens because `./app` is a Python package directory that does not contain a `pyproject.toml` or `setup.py` itself; install the project from the repository root with `pip install -e .` instead. The helper script `./scripts/venv.sh` checks for `pyproject.toml` and will warn you if you run the script from the wrong directory.
 
 Build
 - The `cloudbuild/` folder contains a basic `cloudbuild.yaml`. Cloud Build will build and push the Docker image using GCR.
