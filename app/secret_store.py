@@ -49,7 +49,9 @@ def get_secret_backend() -> tuple[str, Optional[object], Optional[str]]:
 
     # If explicitly requested a backend of 'gcp', require that a project is present
     if backend_env == "gcp" and not project:
-        raise RuntimeError("GCP project environment variable not set; cannot use GCP secret backend")
+        raise RuntimeError(
+            "GCP project environment variable not set; cannot use GCP secret backend"
+        )
 
     # If no backend is specified and we don't detect a GCP project, do not silently fall back
     # to the filesystem - fail loudly to avoid accidental filesystem writes in production.
