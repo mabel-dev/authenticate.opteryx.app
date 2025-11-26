@@ -14,12 +14,12 @@ from app.core import _require_admin
 
 logger = get_logger()
 
-router = APIRouter()
+router = APIRouter(prefix="/v1/admin", tags=["administration"])
 
 _PH = PasswordHasher()
 
 
-@router.post("/admin/register")
+@router.post("/register")
 def admin_register(
     client_id: str = Form(...),
     client_secret: str = Form(None),
@@ -48,7 +48,7 @@ def admin_register(
     logger.info(f"admin_register: firestore write succeeded for {client_id}")
 
 
-@router.post("/admin/reset")
+@router.post("/reset")
 def admin_reset(
     client_id: str = Form(...),
     new_secret: str = Form(None),
@@ -74,7 +74,7 @@ def admin_reset(
     logger.info(f"admin_reset: firestore update succeeded for {client_id}")
 
 
-@router.delete("/admin/clients/{client_id}")
+@router.delete("/clients/{client_id}")
 def admin_delete(client_id: str, x_admin_token: Optional[str] = Header(None)):
     _require_admin(x_admin_token)
     db = _get_firestore_client()
@@ -84,7 +84,7 @@ def admin_delete(client_id: str, x_admin_token: Optional[str] = Header(None)):
     logger.info(f"admin_delete: firestore delete succeeded for {client_id}")
 
 
-@router.patch("/admin/clients/{client_id}/status")
+@router.patch("/clients/{client_id}/status")
 def admin_set_status(
     client_id: str, status: str = Form(...), x_admin_token: Optional[str] = Header(None)
 ):
