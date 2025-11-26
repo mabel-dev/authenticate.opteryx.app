@@ -1,0 +1,12 @@
+from fastapi import APIRouter
+
+from .health import router as health_router
+from .keys import router as keys_router
+from .token import router as token_router
+from .admin import router as admin_router
+
+router = APIRouter()
+router.include_router(health_router)
+router.include_router(keys_router)
+router.include_router(token_router)
+router.include_router(admin_router)
