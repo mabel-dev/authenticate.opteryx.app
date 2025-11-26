@@ -47,11 +47,6 @@ def main():
     )
     args = p.parse_args()
 
-    if args.force_gcp:
-        import os
-
-        os.environ["SECRET_STORE_BACKEND"] = "gcp"
-
     logging.basicConfig(level=logging.INFO)
     logger = logging.getLogger("migrate_rotated_keys")
 
