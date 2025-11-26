@@ -14,8 +14,9 @@ RUN apt-get update \
 # build context. Example:
 #   docker build -f Dockerfile -t opteryx-auth .
 COPY pyproject.toml ./pyproject.toml
-RUN pip install --no-cache-dir uv \
-#    && uv sync || (echo "uv sync failed; ensure pyproject.toml is present and valid in the build context" && exit 1)
+# install uv tool and run `uv sync` to install project dependencies from pyproject.toml
+RUN pip install --no-cache-dir uv && \
+    uv sync || (echo "uv sync failed; ensure pyproject.toml is present and valid in the build context" && exit 1)
 
 # Copy service code
 COPY app ./app
