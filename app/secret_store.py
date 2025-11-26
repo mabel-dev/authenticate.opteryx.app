@@ -80,9 +80,9 @@ def get_secret_backend() -> tuple[str, Optional[object], Optional[str]]:
 def list_known_kids() -> list:
     """Return a list of known kids present in the configured secret backend.
 
-    When backend is GCP, iterate secrets in the project and look for weekly secrets
-    with payloads containing a JSON {"kid":...} and return unique kids. Falls back
-    to the filesystem listing if the backend is fs or an error occurs while listing.
+    When backend is GCP, iterate secrets in the project and look for daily secrets
+    with payloads containing a JSON {"kid":...} and return unique kids. Fails
+    noisily if secret manager is not configured.
     """
     backend, client, project = get_secret_backend()
 
@@ -105,6 +105,16 @@ def list_known_kids() -> list:
                 ).payload.data.decode()
                 data = json.loads(payload)
                 kk = data.get("kid")
+                expires = data.get("expires")
+                # Only include if not expired (or if no expiry present)
+                if expires:
+                    try:
+                        exp_dt = datetime.datetime.fromisoformat(expires)
+                    except Exception:
+                        # If parsing fails, ignore expiry and include
+                        exp_dt = None
+                    if exp_dt and exp_dt < datetime.datetime.utcnow():
+                        continue
                 if kk:
                     kids.add(kk)
             except Exception:
@@ -112,32 +122,36 @@ def list_known_kids() -> list:
     return sorted(kids)
 
 
-def _week_start_for_kid(kid: str) -> datetime.date:
-    """Return the Monday (week-start) date for the given kid (YYYYMMDD)."""
+def _parse_kid_date(kid: str) -> datetime.date:
+    """Parse a YYYYMMDD `kid` into a datetime.date; fall back to today on failure."""
     try:
-        dt = datetime.datetime.strptime(kid, "%Y%m%d").date()
+        return datetime.datetime.strptime(kid, "%Y%m%d").date()
     except Exception:
-        # If parsing fails, fall back to today
-        dt = datetime.date.today()
-    # Monday is weekday 0
-    week_start = dt - datetime.timedelta(days=dt.weekday())
-    return week_start
+        return datetime.date.today()
 
 
-def _week_secret_id_for_kid(kid: str, suffix: str) -> str:
-    """Return a secret id string for the week containing `kid` and given suffix ('private'|'public')."""
-    week_start = _week_start_for_kid(kid)
-    return f"{week_start.strftime('%Y%m%d')}-{suffix}"
+def _date_secret_id_for_kid(kid: str, suffix: str) -> str:
+    """Return a secret id string for the daily secret corresponding to `kid` and suffix.
+
+    For example, kid=20251126 and suffix=private -> '20251126-private'.
+    """
+    # Validate format; if invalid, fall back to today's date string
+    try:
+        _ = datetime.datetime.strptime(kid, "%Y%m%d")
+        return f"{kid}-{suffix}"
+    except Exception:
+        return f"{datetime.date.today().strftime('%Y%m%d')}-{suffix}"
 
 
 def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
     """Store key material. Filesystem fallback used in most cases."""
     # Decide backend via factory
     backend, client, project = get_secret_backend()
-    # Store versions under a weekly secret (one secret per week) to avoid creating
-    # a secret resource per day. Each version payload contains JSON {"kid":..., "pem":...}.
+    # Store versions under a daily secret (one secret per kid's date). Each
+    # secret version contains JSON {"kid":..., "pem":..., "expires":...}.
+    expires_at = (datetime.datetime.utcnow() + datetime.timedelta(days=3)).isoformat()
     for suffix, pem in (("private", priv_pem), ("public", pub_pem)):
-        secret_id = _week_secret_id_for_kid(kid, suffix)
+        secret_id = _date_secret_id_for_kid(kid, suffix)
         parent = f"projects/{project}"
         # Attempt to create the secret resource if it doesn't exist.
         try:
@@ -156,7 +170,7 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
                 # Re-raise non-AlreadyExists exceptions so callers can detect failures
                 raise
 
-        payload = json.dumps({"kid": kid, "pem": pem})
+        payload = json.dumps({"kid": kid, "pem": pem, "expires": expires_at})
         try:
             client.add_secret_version(
                 request={
@@ -196,9 +210,10 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
     backend, client, project = get_secret_backend()
     # backend, client, project already retrieved; we use them below
 
-    # Look up in the weekly secrets for the week that contains kid. Search versions newest->oldest
-    priv_secret_id = _week_secret_id_for_kid(kid, "private")
-    pub_secret_id = _week_secret_id_for_kid(kid, "public")
+    # Look up in the daily secrets for the specified kid. Search versions newest->oldest and
+    # only return versions that haven't expired.
+    priv_secret_id = _date_secret_id_for_kid(kid, "private")
+    pub_secret_id = _date_secret_id_for_kid(kid, "public")
     try:
         # helper to find pem for secret id
         def _find_pem(secret_id: str, desired_kid: str) -> Optional[str]:
@@ -211,9 +226,9 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
                 try:
                     if isinstance(exc, gcp_exceptions.NotFound):
                         parent = f"projects/{project}"
-                        # Try to create the two weekly secrets (private/public) if missing
+                        # Try to create the two daily secrets (private/public) if missing
                         for suffix in ("private", "public"):
-                            secret_id = _week_secret_id_for_kid(kid, suffix)
+                            secret_id = _date_secret_id_for_kid(kid, suffix)
                             try:
                                 client.create_secret(
                                     request={
@@ -246,6 +261,14 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
                     ).payload.data.decode()
                     data = json.loads(payload)
                     if data.get("kid") == desired_kid:
+                        expires = data.get("expires")
+                        if expires:
+                            try:
+                                exp_dt = datetime.datetime.fromisoformat(expires)
+                            except Exception:
+                                exp_dt = None
+                            if exp_dt and exp_dt < datetime.datetime.utcnow():
+                                continue
                         return data.get("pem")
                 except Exception:
                     continue

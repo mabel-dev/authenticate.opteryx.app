@@ -27,8 +27,7 @@ def token_endpoint(
     client_id: str = Form(...),
     client_secret: str = Form(...),
     scope: str = Form(None),
-    key_date: str = Form(None),
-    days_ahead: int = Form(0),
+    kid: str = Form(None),
 ):
     if grant_type != "client_credentials":
         raise HTTPException(status_code=400, detail="unsupported grant_type")
@@ -48,17 +47,26 @@ def token_endpoint(
 
     import datetime as _dt
 
-    if key_date:
+    # If a kid is provided, parse it as YYYYMMDD and ensure it's either
+    # today or yesterday. If not provided, default to today's key.
+    if kid:
         try:
-            use_date = _dt.date.fromisoformat(key_date)
+            use_date = _dt.datetime.strptime(kid, "%Y%m%d").date()
         except Exception as exc:
+            raise HTTPException(status_code=400, detail="invalid kid format; use YYYYMMDD") from exc
+        # Ensure the key is only for today or yesterday
+        today = _dt.date.today()
+        yesterday = today - _dt.timedelta(days=1)
+        if use_date not in (today, yesterday):
             raise HTTPException(
-                status_code=400, detail="invalid key_date format; use YYYY-MM-DD"
-            ) from exc
+                status_code=400, detail="invalid kid; only today or yesterday allowed"
+            )
+        kid = __import__("app.keys", fromlist=["ensure_key_for_date"]).ensure_key_for_date(use_date)
     else:
-        use_date = _dt.date.today() + _dt.timedelta(days=int(days_ahead or 0))
-
-    kid = __import__("app.keys", fromlist=["ensure_key_for_date"]).ensure_key_for_date(use_date)
+        # Default to today's key
+        today = _dt.date.today()
+        use_date = today
+        kid = __import__("app.keys", fromlist=["ensure_key_for_date"]).ensure_key_for_date(use_date)
     private_pem = __import__(
         "app.keys", fromlist=["get_private_pem_for_date"]
     ).get_private_pem_for_date(kid)

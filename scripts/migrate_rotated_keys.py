@@ -3,7 +3,7 @@
 
 This script will scan `app/keys/rotated/*` for files named `<kid>_private.pem` and
 `<kid>_public.pem` and, when the secret backend doesn't already contain them,
-add a secret version containing the PEM to the weekly secret store used by the
+    add a secret version containing the PEM to the daily secret store used by the
 `secret_store` implementation.
 
 This is a one-time migration helper and should be run with appropriate
