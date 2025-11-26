@@ -29,5 +29,5 @@ class AuditMiddleware(BaseHTTPMiddleware):
                 "timestamp": int(time.time()),
             }
             # Prefer a structured audit call; fall back to info if not available
-            logger.audit(str(payload))
+            logger.audit(payload)
         return response

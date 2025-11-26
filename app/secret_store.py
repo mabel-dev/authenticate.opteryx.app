@@ -16,12 +16,11 @@ authentication, permissions, secret naming and versions more robustly.
 import datetime
 import json
 import os
-from pathlib import Path
 from typing import Optional
 from typing import Tuple
 
-KEY_DIR = Path(__file__).parent / "keys" / "rotated"
-KEY_DIR.mkdir(parents=True, exist_ok=True)
+from google.api_core import exceptions as gcp_exceptions  # type: ignore
+from google.cloud import secretmanager  # type: ignore
 
 
 def _detect_project() -> Optional[str]:
@@ -37,7 +36,7 @@ def _detect_project() -> Optional[str]:
     )
 
 
-def get_secret_backend() -> tuple[str, Optional[object], Optional[str], Optional[object]]:
+def get_secret_backend() -> tuple[str, Optional[object], Optional[str]]:
     """Return (backend_name, client, project) for the secret store.
 
     This factory abstracts the creation of a backend client (GCP SME client)
@@ -45,30 +44,22 @@ def get_secret_backend() -> tuple[str, Optional[object], Optional[str], Optional
     client is either the GCP Secret Manager client or None. The project value
     is the resolved GCP project id.
     """
-    # Allow forcing a backend via env var `SECRET_STORE_BACKEND` with values 'gcp' or 'fs'.
-    # When 'gcp' is selected, we will raise if GCP project is not configured or libs missing
-    # to avoid silently falling back to the filesystem.
-    env_backend = os.environ.get("SECRET_STORE_BACKEND", "").strip().lower()
+    backend_env = os.environ.get("SECRET_STORE_BACKEND", "").lower()
     project = _detect_project()
-    # Respect explicit backend choice
-    if env_backend == "gcp":
-        if not project:
-            raise RuntimeError("SECRET_STORE_BACKEND=gcp but no GCP project detected in environment")
-        # fall through to import GCP clients and return gcp backend
-    elif env_backend == "fs":
-        return ("fs", None, None, None)
 
-    if project:
-        # In a containerized environment we should assume dependencies are
-        # installed. If project is set, import the GCP Secret Manager libraries
-        # and let any ImportError propagate instead of silently falling back
-        # to the filesystem.
-        from google.api_core import exceptions as gcp_exc  # type: ignore
-        from google.cloud import secretmanager  # type: ignore
+    # If explicitly requested a backend of 'gcp', require that a project is present
+    if backend_env == "gcp" and not project:
+        raise RuntimeError("GCP project environment variable not set; cannot use GCP secret backend")
 
-        client = secretmanager.SecretManagerServiceClient()
-        return ("gcp", client, project, gcp_exc)
-    return ("fs", None, None, None)
+    # If no backend is specified and we don't detect a GCP project, do not silently fall back
+    # to the filesystem - fail loudly to avoid accidental filesystem writes in production.
+    if not backend_env and not project:
+        raise RuntimeError(
+            "No secret backend configured: set SECRET_STORE_BACKEND=gcp or provide GCP_PROJECT.* env vars"
+        )
+
+    client = secretmanager.SecretManagerServiceClient()
+    return ("gcp", client, project)
 
 
 def list_known_kids() -> list:
@@ -78,48 +69,32 @@ def list_known_kids() -> list:
     with payloads containing a JSON {"kid":...} and return unique kids. Falls back
     to the filesystem listing if the backend is fs or an error occurs while listing.
     """
-    backend, client, project, gcp_exc = get_secret_backend()
-    if backend == "gcp":
-        kids = set()
-        try:
-            # List all secrets under the project and inspect their enabled versions for kid payloads
-            parent = f"projects/{project}"
-            for secret in client.list_secrets(request={"parent": parent}):
-                secret_id = secret.name.split("/")[-1]
-                # Inspect versions for this secret and find any payloads with a kid key
-                versions = client.list_secret_versions(request={"parent": f"projects/{project}/secrets/{secret_id}"})
-                for v in versions:
-                    if getattr(v, "state", None) and getattr(v.state, "name", "") != "ENABLED":
-                        continue
-                    try:
-                        payload = client.access_secret_version(request={"name": v.name}).payload.data.decode()
-                        data = json.loads(payload)
-                        kk = data.get("kid")
-                        if kk:
-                            kids.add(kk)
-                    except Exception:
-                        continue
-            return sorted(kids)
-        except Exception:
-            # If listing secrets fails for any reason, fall back to fs
-            pass
-    # Filesystem fallback: list keys in rotated weeks
-    kids = []
-    for p in KEY_DIR.glob("week_*/**/*_private.pem"):
-        try:
-            name = p.name
-            kids.append(name.split("_")[0])
-        except Exception:
-            continue
-    return sorted(set(kids))
+    backend, client, project = get_secret_backend()
 
+    kids = set()
 
-def _fs_path_for(kid: str) -> Tuple[Path, Path]:
-    # filesystem fallback: keep per-week directories to avoid proliferating top-level files
-    week_start = _week_start_for_kid(kid)
-    week_dir = KEY_DIR / f"week_{week_start.strftime('%Y%m%d')}"
-    week_dir.mkdir(parents=True, exist_ok=True)
-    return (week_dir / f"{kid}_private.pem", week_dir / f"{kid}_public.pem")
+    # List all secrets under the project and inspect their enabled versions for kid payloads
+    parent = f"projects/{project}"
+    for secret in client.list_secrets(request={"parent": parent}):
+        secret_id = secret.name.split("/")[-1]
+        # Inspect versions for this secret and find any payloads with a kid key
+        versions = client.list_secret_versions(
+            request={"parent": f"projects/{project}/secrets/{secret_id}"}
+        )
+        for v in versions:
+            if getattr(v, "state", None) and getattr(v.state, "name", "") != "ENABLED":
+                continue
+            try:
+                payload = client.access_secret_version(
+                    request={"name": v.name}
+                ).payload.data.decode()
+                data = json.loads(payload)
+                kk = data.get("kid")
+                if kk:
+                    kids.add(kk)
+            except Exception:
+                continue
+    return sorted(kids)
 
 
 def _week_start_for_kid(kid: str) -> datetime.date:
@@ -143,140 +118,128 @@ def _week_secret_id_for_kid(kid: str, suffix: str) -> str:
 def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
     """Store key material. Filesystem fallback used in most cases."""
     # Decide backend via factory
-    backend, client, project, gcp_exc = get_secret_backend()
-    if backend == "gcp":
-        # Store versions under a weekly secret (one secret per week) to avoid creating
-        # a secret resource per day. Each version payload contains JSON {"kid":..., "pem":...}.
-        for suffix, pem in (("private", priv_pem), ("public", pub_pem)):
-            secret_id = _week_secret_id_for_kid(kid, suffix)
-            parent = f"projects/{project}"
-            # Attempt to create the secret resource if it doesn't exist.
-            try:
-                client.create_secret(
-                    request={
-                        "parent": parent,
-                        "secret_id": secret_id,
-                        "secret": {"replication": {"automatic": {}}},
-                    }
-                )
-            except Exception as exc:
-                # Only ignore if secret already exists, otherwise let it propagate
-                if gcp_exc is not None and isinstance(exc, gcp_exc.AlreadyExists):
-                    pass
-                else:
-                    # Re-raise non-AlreadyExists exceptions so callers can detect failures
-                    raise
+    backend, client, project = get_secret_backend()
+    # Store versions under a weekly secret (one secret per week) to avoid creating
+    # a secret resource per day. Each version payload contains JSON {"kid":..., "pem":...}.
+    for suffix, pem in (("private", priv_pem), ("public", pub_pem)):
+        secret_id = _week_secret_id_for_kid(kid, suffix)
+        parent = f"projects/{project}"
+        # Attempt to create the secret resource if it doesn't exist.
+        try:
+            client.create_secret(
+                request={
+                    "parent": parent,
+                    "secret_id": secret_id,
+                    "secret": {"replication": {"automatic": {}}},
+                }
+            )
+        except Exception as exc:
+            # Only ignore if secret already exists, otherwise let it propagate
+            if isinstance(exc, gcp_exceptions.AlreadyExists):
+                pass
+            else:
+                # Re-raise non-AlreadyExists exceptions so callers can detect failures
+                raise
 
-            payload = json.dumps({"kid": kid, "pem": pem})
-            try:
+        payload = json.dumps({"kid": kid, "pem": pem})
+        try:
+            client.add_secret_version(
+                request={
+                    "parent": f"projects/{project}/secrets/{secret_id}",
+                    "payload": {"data": payload.encode()},
+                }
+            )
+        except Exception as exc:
+            # If the add version fails due to NotFound, attempt to create secret and retry once
+            if isinstance(exc, gcp_exceptions.NotFound):
+                try:
+                    client.create_secret(
+                        request={
+                            "parent": parent,
+                            "secret_id": secret_id,
+                            "secret": {"replication": {"automatic": {}}},
+                        }
+                    )
+                except Exception:
+                    # ignore create failure
+                    pass
+                # retry add_secret_version; allow exceptions to bubble up if they continue
                 client.add_secret_version(
                     request={
                         "parent": f"projects/{project}/secrets/{secret_id}",
                         "payload": {"data": payload.encode()},
                     }
                 )
-            except Exception as exc:
-                # If the add version fails due to NotFound, attempt to create secret and retry once
-                if gcp_exc is not None and isinstance(exc, gcp_exc.NotFound):
-                    try:
-                        client.create_secret(
-                            request={
-                                "parent": parent,
-                                "secret_id": secret_id,
-                                "secret": {"replication": {"automatic": {}}},
-                            }
-                        )
-                    except Exception:
-                        # ignore create failure
-                        pass
-                    # retry add_secret_version; allow exceptions to bubble up if they continue
-                    client.add_secret_version(
-                        request={
-                            "parent": f"projects/{project}/secrets/{secret_id}",
-                            "payload": {"data": payload.encode()},
-                        }
-                    )
-                else:
-                    # Re-raise non-NotFound errors for callers to handle
-                    raise
-        return
-
-    # Filesystem fallback
-    priv_path, pub_path = _fs_path_for(kid)
-    priv_path.write_bytes(priv_pem.encode())
-    pub_path.write_bytes(pub_pem.encode())
+            else:
+                # Re-raise non-NotFound errors for callers to handle
+                raise
+    return
 
 
 def load_key(kid: str) -> Optional[Tuple[str, str]]:
     """Load key material for `kid`. Returns (priv_pem, pub_pem) or None."""
-    backend, client, project, gcp_exc = get_secret_backend()
-    # backend, client, project, gcp_exc already retrieved; we use them below
+    backend, client, project = get_secret_backend()
+    # backend, client, project already retrieved; we use them below
 
-    if backend == "gcp":
-        # Look up in the weekly secrets for the week that contains kid. Search versions newest->oldest
-        priv_secret_id = _week_secret_id_for_kid(kid, "private")
-        pub_secret_id = _week_secret_id_for_kid(kid, "public")
-        try:
-            # helper to find pem for secret id
-            def _find_pem(secret_id: str, desired_kid: str) -> Optional[str]:
-                parent = f"projects/{project}/secrets/{secret_id}"
-                # list versions
+    # Look up in the weekly secrets for the week that contains kid. Search versions newest->oldest
+    priv_secret_id = _week_secret_id_for_kid(kid, "private")
+    pub_secret_id = _week_secret_id_for_kid(kid, "public")
+    try:
+        # helper to find pem for secret id
+        def _find_pem(secret_id: str, desired_kid: str) -> Optional[str]:
+            parent = f"projects/{project}/secrets/{secret_id}"
+            # list versions
+            try:
+                versions = client.list_secret_versions(request={"parent": parent})
+            except Exception as exc:
+                # If the secret resource doesn't exist (NotFound), attempt to create it so future writes succeed
                 try:
-                    versions = client.list_secret_versions(request={"parent": parent})
-                except Exception as exc:
-                    # If the secret resource doesn't exist (NotFound), attempt to create it so future writes succeed
-                    try:
-                        if gcp_exc is not None and isinstance(exc, gcp_exc.NotFound):
-                            parent = f"projects/{project}"
-                            # Try to create the two weekly secrets (private/public) if missing
-                            for suffix in ("private", "public"):
-                                secret_id = _week_secret_id_for_kid(kid, suffix)
-                                try:
-                                    client.create_secret(
-                                        request={
-                                            "parent": parent,
-                                            "secret_id": secret_id,
-                                            "secret": {"replication": {"automatic": {}}},
-                                        }
-                                    )
-                                except Exception:
-                                    # ignore any errors creating the resource, best-effort
-                                    pass
-                    except Exception:
-                        # ignore errors while attempting to create
-                        pass
-                    return None
-                # iterate versions (API returns an iterator; convert to list to inspect newest first)
-                vers = [v for v in versions]
-                # sort by createTime descending if available
-                try:
-                    vers.sort(key=lambda v: v.create_time, reverse=True)
+                    if isinstance(exc, gcp_exceptions.NotFound):
+                        parent = f"projects/{project}"
+                        # Try to create the two weekly secrets (private/public) if missing
+                        for suffix in ("private", "public"):
+                            secret_id = _week_secret_id_for_kid(kid, suffix)
+                            try:
+                                client.create_secret(
+                                    request={
+                                        "parent": parent,
+                                        "secret_id": secret_id,
+                                        "secret": {"replication": {"automatic": {}}},
+                                    }
+                                )
+                            except Exception:
+                                # ignore any errors creating the resource, best-effort
+                                pass
                 except Exception:
+                    # ignore errors while attempting to create
                     pass
-                for v in vers:
-                    if v.state.name != "ENABLED":
-                        continue
-                    ver_name = v.name
-                    try:
-                        payload = client.access_secret_version(
-                            request={"name": ver_name}
-                        ).payload.data.decode()
-                        data = json.loads(payload)
-                        if data.get("kid") == desired_kid:
-                            return data.get("pem")
-                    except Exception:
-                        continue
                 return None
-
-            priv = _find_pem(priv_secret_id, kid)
-            pub = _find_pem(pub_secret_id, kid)
-            if priv and pub:
-                return priv, pub
+            # iterate versions (API returns an iterator; convert to list to inspect newest first)
+            vers = [v for v in versions]
+            # sort by createTime descending if available
+            try:
+                vers.sort(key=lambda v: v.create_time, reverse=True)
+            except Exception:
+                pass
+            for v in vers:
+                if v.state.name != "ENABLED":
+                    continue
+                ver_name = v.name
+                try:
+                    payload = client.access_secret_version(
+                        request={"name": ver_name}
+                    ).payload.data.decode()
+                    data = json.loads(payload)
+                    if data.get("kid") == desired_kid:
+                        return data.get("pem")
+                except Exception:
+                    continue
             return None
-        except Exception:
-            return None
 
-    priv_path, pub_path = _fs_path_for(kid)
-    if not priv_path.exists() or not pub_path.exists():
+        priv = _find_pem(priv_secret_id, kid)
+        pub = _find_pem(pub_secret_id, kid)
+        if priv and pub:
+            return priv, pub
         return None
-    return priv_path.read_text(), pub_path.read_text()
+    except Exception:
+        return None

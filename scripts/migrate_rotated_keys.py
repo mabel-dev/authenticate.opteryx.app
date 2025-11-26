@@ -9,12 +9,12 @@ add a secret version containing the PEM to the weekly secret store used by the
 This is a one-time migration helper and should be run with appropriate
 IAM credentials when using the GCP secret backend.
 """
+
 import argparse
 import logging
 import sys
 from pathlib import Path
 
-from app import keys as _keys
 from app import secret_store as _secret_store
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,9 +30,21 @@ def find_local_kids():
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--dry-run", action="store_true", default=False, help="Don't write secrets, only report")
-    p.add_argument("--delete-local", action="store_true", default=False, help="Delete local key files after successful migration")
-    p.add_argument("--force-gcp", action="store_true", default=False, help="Force using GCP backend (SECRET_STORE_BACKEND=gcp)")
+    p.add_argument(
+        "--dry-run", action="store_true", default=False, help="Don't write secrets, only report"
+    )
+    p.add_argument(
+        "--delete-local",
+        action="store_true",
+        default=False,
+        help="Delete local key files after successful migration",
+    )
+    p.add_argument(
+        "--force-gcp",
+        action="store_true",
+        default=False,
+        help="Force using GCP backend (SECRET_STORE_BACKEND=gcp)",
+    )
     args = p.parse_args()
 
     if args.force_gcp:

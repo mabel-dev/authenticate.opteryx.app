@@ -9,9 +9,6 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from . import secret_store
 
-KEY_DIR = Path(__file__).parent / "keys"
-ROTATED_DIR = KEY_DIR / "rotated"
-
 
 def _base64url_uint(i: int) -> str:
     # Encode integer as base64url without padding
@@ -21,10 +18,6 @@ def _base64url_uint(i: int) -> str:
 
 def _kid_for_date(dt: datetime.date) -> str:
     return dt.strftime("%Y%m%d")
-
-
-def _fs_paths_for(kid: str) -> Tuple[Path, Path]:
-    return (ROTATED_DIR / f"{kid}_private.pem", ROTATED_DIR / f"{kid}_public.pem")
 
 
 def generate_keypair() -> Tuple[str, str]:
@@ -61,7 +54,7 @@ def ensure_key_for_date(dt: Optional[datetime.date] = None) -> str:
         return kid
     # Try a single retry to make secret manager create the resource
     try:
-        backend, _client, _project, _gcp_exc = secret_store.get_secret_backend()
+        backend, _client, _project = secret_store.get_secret_backend()
         if backend == "gcp":
             secret_store.store_key(kid, priv, pub)
     except Exception:
@@ -104,20 +97,11 @@ def public_jwk_for_date(kid: str) -> Optional[dict]:
 
 
 def list_known_kids() -> list:
-    # Prefer the secret store listing when available (e.g., GCP Secret Manager)
-    try:
-        from . import secret_store as _secret_store
+    from . import secret_store as _secret_store
 
-        kids = _secret_store.list_known_kids()
-        if kids:
-            return sorted(kids)
-    except Exception:
-        # Fall back to local filesystem listing if the secret store isn't available
-        pass
-    kids = []
-    for p in ROTATED_DIR.glob("*_private.pem"):
-        kids.append(p.name.split("_")[0])
-    return sorted(kids)
+    kids = _secret_store.list_known_kids()
+    if kids:
+        return sorted(kids)
 
 
 if __name__ == "__main__":
