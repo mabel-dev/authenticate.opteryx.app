@@ -151,7 +151,7 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
     # secret version contains JSON {"kid":..., "pem":..., "expires":...}.
     expires_at = (
         datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(days=4)
-    ).isoformat()
+    ).isoformat() + "Z"
     for suffix, pem in (("private", priv_pem), ("public", pub_pem)):
         secret_id = _date_secret_id_for_kid(kid, suffix)
         parent = f"projects/{project}"
@@ -162,7 +162,7 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
                     "parent": parent,
                     "secret_id": secret_id,
                     "secret": {"replication": {"automatic": {}}},
-                    "expiration": {"expire_time": expires_at},
+                    "expireTime": expires_at,
                 }
             )
         except Exception as exc:
