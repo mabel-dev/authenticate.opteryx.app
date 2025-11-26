@@ -4,6 +4,8 @@ import time
 from typing import Optional
 
 import orjson
+import base64
+import secrets
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
@@ -20,28 +22,49 @@ logger.setLevel(5)
 
 
 def _load_clients() -> dict:
+    """Load clients from AUTH_CLIENTS_JSON environment variable.
+
+    Convert plain-secret mapping into a mapping of client_id -> {"secret_hash":..., "salt":..., "status":...}
+    so that downstream code can always rely on a consistent record format.
+    """
     env = os.environ.get("AUTH_CLIENTS_JSON")
     if env:
         try:
-            return orjson.loads(env)
+            raw = orjson.loads(env)
+            clients: dict = {}
+            for cid, secret in raw.items():
+                # generate a random salt per client and store hash of salt+secret
+                salt = secrets.token_urlsafe(16)
+                secret_hash = _PH.hash(salt + str(secret))
+                clients[cid] = {"secret_hash": secret_hash, "salt": salt, "status": "active"}
+            return clients
         except Exception:
             pass
-    # fallback
-    return {"m2m-client": "secret123"}
+    # fallback: use a single dev client with salted hash
+    salt = secrets.token_urlsafe(16)
+    secret_hash = _PH.hash(salt + "secret123")
+    return {"m2m-client": {"secret_hash": secret_hash, "salt": salt, "status": "active"}}
 
 
 _PH = PasswordHasher()
 
 
-def _check_client_secret_hash(secret_hash: str, provided: str) -> bool:
+def _check_client_secret_hash(secret_hash: str, provided: str, salt: Optional[str] = None) -> bool:
+    # If argon2 is present, try to verify. If a salt is provided, we expect the secret_hash
+    # to be `argon2.hash` of `salt + secret`.
     if _PH is not None:
         try:
-            return _PH.verify(secret_hash, provided)
+            if salt:
+                return _PH.verify(secret_hash, salt + str(provided))
+            return _PH.verify(secret_hash, str(provided))
         except VerifyMismatchError:
             return False
         except Exception:
             return False
     try:
+        # fallback to constant-time compare of raw strings (not recommended)
+        if salt:
+            return hmac.compare_digest(str(secret_hash), str(salt + provided))
         return hmac.compare_digest(str(secret_hash), str(provided))
     except Exception:
         return False
@@ -101,7 +124,15 @@ def _get_client_record(client_id: str) -> Optional[dict]:
             )
 
     if CLIENTS and client_id in CLIENTS:
-        data = {"secret_hash": CLIENTS[client_id], "status": "active"}
+        # CLIENTS can be loaded as mapping of client -> {secret_hash, salt, status}
+        rec = CLIENTS.get(client_id)
+        if isinstance(rec, dict):
+            data = rec
+        else:
+            # legacy string case (fallback), convert to dict with generated salt
+            salt = secrets.token_urlsafe(16)
+            secret_hash = _PH.hash(salt + str(rec)) if _PH is not None else rec
+            data = {"secret_hash": secret_hash, "salt": salt, "status": "active"}
         _CLIENT_CACHE[client_id] = (data, now)
         return data
     return None

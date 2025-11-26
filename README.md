@@ -43,3 +43,13 @@ Endpoints
 
 Security
 - Keys are stored in `app/secret_store.py` with either a filesystem fallback or GCP Secret Manager when `GCP_PROJECT` is set.
+
+Secret Manager considerations
+- To enforce Secret Manager usage and prevent fallback to the filesystem, set the `SECRET_STORE_BACKEND=gcp` environment variable and ensure `GCP_PROJECT`, credentials, and the `google-cloud-secret-manager` package are available in your environment.
+- To list configured kids (key ids) stored in the Secret Manager, use `app.keys.list_known_kids()` which will prefer Secret Manager over local files.
+- To migrate existing local rotated keys into Secret Manager, run the helper script:
+
+```bash
+./scripts/migrate_rotated_keys.py --force-gcp --dry-run
+# When satisfied, run without --dry-run and optionally --delete-local to remove files
+``` 

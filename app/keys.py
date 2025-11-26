@@ -11,8 +11,6 @@ from . import secret_store
 
 KEY_DIR = Path(__file__).parent / "keys"
 ROTATED_DIR = KEY_DIR / "rotated"
-KEY_DIR.mkdir(parents=True, exist_ok=True)
-ROTATED_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _base64url_uint(i: int) -> str:
@@ -106,7 +104,16 @@ def public_jwk_for_date(kid: str) -> Optional[dict]:
 
 
 def list_known_kids() -> list:
-    # List keys present in rotated dir
+    # Prefer the secret store listing when available (e.g., GCP Secret Manager)
+    try:
+        from . import secret_store as _secret_store
+
+        kids = _secret_store.list_known_kids()
+        if kids:
+            return sorted(kids)
+    except Exception:
+        # Fall back to local filesystem listing if the secret store isn't available
+        pass
     kids = []
     for p in ROTATED_DIR.glob("*_private.pem"):
         kids.append(p.name.split("_")[0])

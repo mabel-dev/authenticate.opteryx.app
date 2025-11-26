@@ -12,10 +12,10 @@ RUN apt-get update \
 # Copy project pyproject from the build context (repository root) and install with uv.
 # NOTE: Run this from the repository root so `pyproject.toml` is available in the
 # build context. Example:
-#   docker build -f auth/Dockerfile -t opteryx-auth .
+#   docker build -f Dockerfile -t opteryx-auth .
 COPY pyproject.toml ./pyproject.toml
 RUN pip install --no-cache-dir uv \
-    && uv sync || (echo "uv sync failed; ensure auth/pyproject.toml is present and valid in the build context" && exit 1)
+#    && uv sync || (echo "uv sync failed; ensure pyproject.toml is present and valid in the build context" && exit 1)
 
 # Copy service code
 COPY app ./app
