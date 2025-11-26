@@ -42,7 +42,8 @@ def token_endpoint(
         raise HTTPException(status_code=403, detail=f"client not active: {status}")
 
     secret_hash = rec.get("secret_hash")
-    if not secret_hash or not _check_client_secret_hash(secret_hash, client_secret):
+    salt = rec.get("salt")
+    if not secret_hash or not _check_client_secret_hash(secret_hash, client_secret, salt=salt):
         raise HTTPException(status_code=401, detail="invalid client")
 
     import datetime as _dt

@@ -32,7 +32,7 @@ run: install
 	echo "WEB: $$WEB_URL"; \
 	echo "WORKER: $$WORKER_URL"; \
 	# start services in background and wait (shell expands ${...:-...})
-	"$(UVICORN)" auth.main:app --reload --host 0.0.0.0 --port $${AUTH_PORT:-$${PORT:-8081}} & \
+	"$(UVICORN)" app.main:app --reload --host 0.0.0.0 --port $${AUTH_PORT:-$${PORT:-8081}} & \
 	"$(UVICORN)" data.main:app --reload --host 0.0.0.0 --port $${DATA_PORT:-$${PORT:-8000}} & \
 	# serve static web directory using the venv python http.server
 	"$(PYTHON)" -m http.server $${WEB_PORT:-$${PORT:-8080}} --directory web/static & \

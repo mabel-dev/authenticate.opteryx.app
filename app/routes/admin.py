@@ -35,10 +35,12 @@ def admin_register(
     if not client_secret:
         client_secret = secrets.token_urlsafe(32)
 
+    # Create a per-client salt and store the Argon2 hash over salt+secret
+    salt = secrets.token_urlsafe(16)
     if _PH is None:
         secret_hash = client_secret
     else:
-        secret_hash = _PH.hash(client_secret)
+        secret_hash = _PH.hash(salt + client_secret)
 
     db = _get_firestore_client()
     if db is not None:
@@ -47,6 +49,7 @@ def admin_register(
             db.collection("auth_clients").document(client_id).set(
                 {
                     "secret_hash": secret_hash,
+                    "salt": salt,
                     "status": status,
                     "created_at": firestore.SERVER_TIMESTAMP,  # type: ignore
                 }
@@ -56,7 +59,7 @@ def admin_register(
             logger.warning(
                 f"admin_register: firestore write failed for {client_id}: {exc}", exc_info=True
             )
-            CLIENTS[client_id] = secret_hash
+            CLIENTS[client_id] = {"secret_hash": secret_hash, "salt": salt, "status": status}
     else:
         logger.info(f"admin_register: firestore not available, storing in-memory for {client_id}")
         CLIENTS[client_id] = secret_hash
@@ -74,26 +77,27 @@ def admin_reset(
     if not new_secret:
         new_secret = secrets.token_urlsafe(32)
 
+    salt = secrets.token_urlsafe(16)
     if _PH is None:
         secret_hash = new_secret
     else:
-        secret_hash = _PH.hash(new_secret)
+        secret_hash = _PH.hash(salt + new_secret)
 
     db = _get_firestore_client()
     if db is not None:
         try:
             logger.info(f"admin_reset: updating secret_hash for {client_id} in Firestore")
             doc_ref = db.collection("auth_clients").document(client_id)
-            doc_ref.update({"secret_hash": secret_hash, "updated_at": firestore.SERVER_TIMESTAMP})  # type: ignore
+            doc_ref.update({"secret_hash": secret_hash, "salt": salt, "updated_at": firestore.SERVER_TIMESTAMP})  # type: ignore
             logger.info(f"admin_reset: firestore update succeeded for {client_id}")
         except Exception as exc:
             logger.warning(
                 f"admin_reset: firestore update failed for {client_id}: {exc}", exc_info=True
             )
-            CLIENTS[client_id] = secret_hash
+            CLIENTS[client_id] = {"secret_hash": secret_hash, "salt": salt, "status": "active"}
     else:
         logger.info(f"admin_reset: firestore not available, updating in-memory for {client_id}")
-        CLIENTS[client_id] = secret_hash
+        CLIENTS[client_id] = {"secret_hash": secret_hash, "salt": salt, "status": "active"}
 
     return {"client_id": client_id, "client_secret": new_secret}
 
@@ -154,7 +158,10 @@ def admin_set_status(
             raise HTTPException(status_code=404, detail="client not found")
         # if CLIENTS holds plain secret, convert to dict
         if isinstance(rec, str):
-            CLIENTS[client_id] = {"secret_hash": rec, "status": status}
+            # Convert plain secret to salted hash
+            salt = secrets.token_urlsafe(16)
+            secret_hash = _PH.hash(salt + rec) if _PH is not None else rec
+            CLIENTS[client_id] = {"secret_hash": secret_hash, "salt": salt, "status": status}
         else:
             CLIENTS[client_id]["status"] = status
     return {"client_id": client_id, "status": status}

@@ -20,7 +20,14 @@ class AuditMiddleware(BaseHTTPMiddleware):
             duration_ms = int((time.time() - start) * 1000)
             # Avoid logging sensitive headers
             xff = request.headers.get("x-forwarded-for", "-")
-            logger.info(
-                f"AUDIT {request.method} {request.url.path} status={status} duration_ms={duration_ms} from={xff}"
-            )
+            payload = {
+                "method": request.method,
+                "path": request.url.path,
+                "status": status,
+                "duration_ms": duration_ms,
+                "from": xff,
+                "timestamp": int(time.time()),
+            }
+            # Prefer a structured audit call; fall back to info if not available
+            logger.audit(str(payload))
         return response

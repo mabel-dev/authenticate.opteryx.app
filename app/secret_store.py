@@ -45,7 +45,19 @@ def get_secret_backend() -> tuple[str, Optional[object], Optional[str], Optional
     client is either the GCP Secret Manager client or None. The project value
     is the resolved GCP project id.
     """
+    # Allow forcing a backend via env var `SECRET_STORE_BACKEND` with values 'gcp' or 'fs'.
+    # When 'gcp' is selected, we will raise if GCP project is not configured or libs missing
+    # to avoid silently falling back to the filesystem.
+    env_backend = os.environ.get("SECRET_STORE_BACKEND", "").strip().lower()
     project = _detect_project()
+    # Respect explicit backend choice
+    if env_backend == "gcp":
+        if not project:
+            raise RuntimeError("SECRET_STORE_BACKEND=gcp but no GCP project detected in environment")
+        # fall through to import GCP clients and return gcp backend
+    elif env_backend == "fs":
+        return ("fs", None, None, None)
+
     if project:
         # In a containerized environment we should assume dependencies are
         # installed. If project is set, import the GCP Secret Manager libraries
@@ -57,6 +69,49 @@ def get_secret_backend() -> tuple[str, Optional[object], Optional[str], Optional
         client = secretmanager.SecretManagerServiceClient()
         return ("gcp", client, project, gcp_exc)
     return ("fs", None, None, None)
+
+
+def list_known_kids() -> list:
+    """Return a list of known kids present in the configured secret backend.
+
+    When backend is GCP, iterate secrets in the project and look for weekly secrets
+    with payloads containing a JSON {"kid":...} and return unique kids. Falls back
+    to the filesystem listing if the backend is fs or an error occurs while listing.
+    """
+    backend, client, project, gcp_exc = get_secret_backend()
+    if backend == "gcp":
+        kids = set()
+        try:
+            # List all secrets under the project and inspect their enabled versions for kid payloads
+            parent = f"projects/{project}"
+            for secret in client.list_secrets(request={"parent": parent}):
+                secret_id = secret.name.split("/")[-1]
+                # Inspect versions for this secret and find any payloads with a kid key
+                versions = client.list_secret_versions(request={"parent": f"projects/{project}/secrets/{secret_id}"})
+                for v in versions:
+                    if getattr(v, "state", None) and getattr(v.state, "name", "") != "ENABLED":
+                        continue
+                    try:
+                        payload = client.access_secret_version(request={"name": v.name}).payload.data.decode()
+                        data = json.loads(payload)
+                        kk = data.get("kid")
+                        if kk:
+                            kids.add(kk)
+                    except Exception:
+                        continue
+            return sorted(kids)
+        except Exception:
+            # If listing secrets fails for any reason, fall back to fs
+            pass
+    # Filesystem fallback: list keys in rotated weeks
+    kids = []
+    for p in KEY_DIR.glob("week_*/**/*_private.pem"):
+        try:
+            name = p.name
+            kids.append(name.split("_")[0])
+        except Exception:
+            continue
+    return sorted(set(kids))
 
 
 def _fs_path_for(kid: str) -> Tuple[Path, Path]:
