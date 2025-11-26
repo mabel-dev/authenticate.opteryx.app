@@ -88,7 +88,9 @@ def admin_reset(
         try:
             logger.info(f"admin_reset: updating secret_hash for {client_id} in Firestore")
             doc_ref = db.collection("auth_clients").document(client_id)
-            doc_ref.update({"secret_hash": secret_hash, "salt": salt, "updated_at": firestore.SERVER_TIMESTAMP})  # type: ignore
+            doc_ref.update(
+                {"secret_hash": secret_hash, "salt": salt, "updated_at": firestore.SERVER_TIMESTAMP}
+            )  # type: ignore
             logger.info(f"admin_reset: firestore update succeeded for {client_id}")
         except Exception as exc:
             logger.warning(
