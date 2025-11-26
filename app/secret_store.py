@@ -22,6 +22,7 @@ from typing import Tuple
 import requests
 from google.api_core import exceptions as gcp_exceptions  # type: ignore
 from google.cloud import secretmanager  # type: ignore
+from google.protobuf import timestamp_pb2
 
 
 def _metadata_project() -> Optional[str]:
@@ -149,9 +150,10 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
     backend, client, project = get_secret_backend()
     # Store versions under a daily secret (one secret per kid's date). Each
     # secret version contains JSON {"kid":..., "pem":..., "expires":...}.
-    expires_at = (
-        datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(days=4)
-    ).isoformat() + "Z"
+    expires_dt = datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(days=4)
+    expires_at = expires_dt.isoformat() + "Z"
+    ts = timestamp_pb2.Timestamp()
+    ts.FromDatetime(expires_dt)
     for suffix, pem in (("private", priv_pem), ("public", pub_pem)):
         secret_id = _date_secret_id_for_kid(kid, suffix)
         parent = f"projects/{project}"
@@ -161,8 +163,7 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
                 request={
                     "parent": parent,
                     "secret_id": secret_id,
-                    "secret": {"replication": {"automatic": {}}},
-                    "expireTime": expires_at,
+                    "secret": {"replication": {"automatic": {}}, "expire_time": ts},
                 }
             )
         except Exception as exc:
@@ -210,11 +211,14 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
                         for suffix in ("private", "public"):
                             secret_id = _date_secret_id_for_kid(kid, suffix)
                             try:
+                                # When creating the secret here, set the same expiry into the secret metadata
+                                ts_retry = timestamp_pb2.Timestamp()
+                                ts_retry.FromDatetime(datetime.datetime.utcnow() + datetime.timedelta(days=3))
                                 client.create_secret(
                                     request={
                                         "parent": parent,
                                         "secret_id": secret_id,
-                                        "secret": {"replication": {"automatic": {}}},
+                                        "secret": {"replication": {"automatic": {}}, "expire_time": ts_retry},
                                     }
                                 )
                             except Exception:
