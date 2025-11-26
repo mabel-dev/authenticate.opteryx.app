@@ -51,8 +51,8 @@ def get_secret_backend() -> tuple[str, Optional[object], Optional[str], Optional
         # installed. If project is set, import the GCP Secret Manager libraries
         # and let any ImportError propagate instead of silently falling back
         # to the filesystem.
-        from google.cloud import secretmanager  # type: ignore
         from google.api_core import exceptions as gcp_exc  # type: ignore
+        from google.cloud import secretmanager  # type: ignore
 
         client = secretmanager.SecretManagerServiceClient()
         return ("gcp", client, project, gcp_exc)

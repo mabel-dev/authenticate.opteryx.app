@@ -3,9 +3,8 @@ from fastapi.responses import ORJSONResponse
 
 # Import logger and router with a resilient import (auth vs app)
 from app.core import logger
-from app.routes import router as routes_router
 from app.middleware.audit import AuditMiddleware
-
+from app.routes import router as routes_router
 
 app = FastAPI(title="Opteryx Auth Service", default_response_class=ORJSONResponse)
 app.add_middleware(AuditMiddleware)

@@ -1,4 +1,5 @@
 from typing import Optional
+
 from app.core import _get_firestore_client
 
 

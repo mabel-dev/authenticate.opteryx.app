@@ -1,7 +1,8 @@
+import time
+
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
-import time
 
 from app.core import logger
 
@@ -12,7 +13,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
         try:
             response: Response = await call_next(request)
             status = response.status_code
-        except Exception as exc:
+        except Exception:
             status = 500
             raise
         finally:

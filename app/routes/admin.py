@@ -1,21 +1,27 @@
-from fastapi import APIRouter, Form, Header, HTTPException
-from typing import Optional
 import secrets
+from typing import Optional
+
 from argon2 import PasswordHasher
+from fastapi import APIRouter
+from fastapi import Form
+from fastapi import Header
+from fastapi import HTTPException
 from google.cloud import firestore  # type: ignore
 
 try:
-    from app.core import _require_admin, _get_firestore_client, CLIENTS
+    from app.core import CLIENTS
+    from app.core import _get_firestore_client
+    from app.core import _require_admin
     from app.core import logger
 except Exception:
-    from app.core import _require_admin, _get_firestore_client, CLIENTS
+    from app.core import CLIENTS
+    from app.core import _get_firestore_client
+    from app.core import _require_admin
     from app.core import logger
 
 router = APIRouter()
 
 _PH = PasswordHasher()
-
-
 
 
 @router.post("/admin/register")
@@ -47,7 +53,9 @@ def admin_register(
             )
             logger.info(f"admin_register: firestore write succeeded for {client_id}")
         except Exception as exc:
-            logger.warning(f"admin_register: firestore write failed for {client_id}: {exc}", exc_info=True)
+            logger.warning(
+                f"admin_register: firestore write failed for {client_id}: {exc}", exc_info=True
+            )
             CLIENTS[client_id] = secret_hash
     else:
         logger.info(f"admin_register: firestore not available, storing in-memory for {client_id}")
@@ -79,7 +87,9 @@ def admin_reset(
             doc_ref.update({"secret_hash": secret_hash, "updated_at": firestore.SERVER_TIMESTAMP})  # type: ignore
             logger.info(f"admin_reset: firestore update succeeded for {client_id}")
         except Exception as exc:
-            logger.warning(f"admin_reset: firestore update failed for {client_id}: {exc}", exc_info=True)
+            logger.warning(
+                f"admin_reset: firestore update failed for {client_id}: {exc}", exc_info=True
+            )
             CLIENTS[client_id] = secret_hash
     else:
         logger.info(f"admin_reset: firestore not available, updating in-memory for {client_id}")
@@ -98,7 +108,9 @@ def admin_delete(client_id: str, x_admin_token: Optional[str] = Header(None)):
             db.collection("auth_clients").document(client_id).delete()
             logger.info(f"admin_delete: firestore delete succeeded for {client_id}")
         except Exception as exc:
-            logger.warning(f"admin_delete: firestore delete failed for {client_id}: {exc}", exc_info=True)
+            logger.warning(
+                f"admin_delete: firestore delete failed for {client_id}: {exc}", exc_info=True
+            )
             CLIENTS.pop(client_id, None)
     else:
         logger.info(f"admin_delete: firestore not available, removing in-memory {client_id}")
@@ -107,7 +119,9 @@ def admin_delete(client_id: str, x_admin_token: Optional[str] = Header(None)):
 
 
 @router.patch("/admin/clients/{client_id}/status")
-def admin_set_status(client_id: str, status: str = Form(...), x_admin_token: Optional[str] = Header(None)):
+def admin_set_status(
+    client_id: str, status: str = Form(...), x_admin_token: Optional[str] = Header(None)
+):
     _require_admin(x_admin_token)
     allowed = [
         "active",
@@ -123,12 +137,18 @@ def admin_set_status(client_id: str, status: str = Form(...), x_admin_token: Opt
     if db is not None:
         try:
             logger.info(f"admin_set_status: updating status for {client_id} to {status}")
-            db.collection("auth_clients").document(client_id).update({"status": status, "updated_at": firestore.SERVER_TIMESTAMP})  # type: ignore
+            db.collection("auth_clients").document(client_id).update(
+                {"status": status, "updated_at": firestore.SERVER_TIMESTAMP}
+            )  # type: ignore
             logger.info(f"admin_set_status: firestore update succeeded for {client_id}")
         except Exception as exc:
-            logger.warning(f"admin_set_status: firestore update failed for {client_id}: {exc}", exc_info=True)
+            logger.warning(
+                f"admin_set_status: firestore update failed for {client_id}: {exc}", exc_info=True
+            )
     else:
-        logger.info(f"admin_set_status: firestore not available, updating in-memory for {client_id}")
+        logger.info(
+            f"admin_set_status: firestore not available, updating in-memory for {client_id}"
+        )
         rec = CLIENTS.get(client_id)
         if rec is None:
             raise HTTPException(status_code=404, detail="client not found")

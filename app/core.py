@@ -1,15 +1,15 @@
 import hmac
 import os
 import time
-from datetime import datetime, timedelta, timezone
 from typing import Optional
-from fastapi import HTTPException
 
 import orjson
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
+from fastapi import HTTPException
 from google.cloud import firestore  # type: ignore
-from orso.logging import get_logger, set_log_name
+from orso.logging import get_logger
+from orso.logging import set_log_name
 
 # Setup logger
 set_log_name("opteryx-auth")
@@ -17,6 +17,7 @@ logger = get_logger()
 logger.setLevel(5)
 
 # Attempts to load clients from ENV or default
+
 
 def _load_clients() -> dict:
     env = os.environ.get("AUTH_CLIENTS_JSON")
@@ -27,6 +28,7 @@ def _load_clients() -> dict:
             pass
     # fallback
     return {"m2m-client": "secret123"}
+
 
 _PH = PasswordHasher()
 
