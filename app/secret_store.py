@@ -144,12 +144,14 @@ def _date_secret_id_for_kid(kid: str, suffix: str) -> str:
 
 
 def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
-    """Store key material. Filesystem fallback used in most cases."""
+    """Store key material."""
     # Decide backend via factory
     backend, client, project = get_secret_backend()
     # Store versions under a daily secret (one secret per kid's date). Each
     # secret version contains JSON {"kid":..., "pem":..., "expires":...}.
-    expires_at = (datetime.datetime.utcnow() + datetime.timedelta(days=3)).isoformat()
+    expires_at = (
+        datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(days=4)
+    ).isoformat()
     for suffix, pem in (("private", priv_pem), ("public", pub_pem)):
         secret_id = _date_secret_id_for_kid(kid, suffix)
         parent = f"projects/{project}"
@@ -160,6 +162,7 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
                     "parent": parent,
                     "secret_id": secret_id,
                     "secret": {"replication": {"automatic": {}}},
+                    "expiration": {"expire_time": expires_at},
                 }
             )
         except Exception as exc:
@@ -171,37 +174,14 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
                 raise
 
         payload = json.dumps({"kid": kid, "pem": pem, "expires": expires_at})
-        try:
-            client.add_secret_version(
-                request={
-                    "parent": f"projects/{project}/secrets/{secret_id}",
-                    "payload": {"data": payload.encode()},
-                }
-            )
-        except Exception as exc:
-            # If the add version fails due to NotFound, attempt to create secret and retry once
-            if isinstance(exc, gcp_exceptions.NotFound):
-                try:
-                    client.create_secret(
-                        request={
-                            "parent": parent,
-                            "secret_id": secret_id,
-                            "secret": {"replication": {"automatic": {}}},
-                        }
-                    )
-                except Exception:
-                    # ignore create failure
-                    pass
-                # retry add_secret_version; allow exceptions to bubble up if they continue
-                client.add_secret_version(
-                    request={
-                        "parent": f"projects/{project}/secrets/{secret_id}",
-                        "payload": {"data": payload.encode()},
-                    }
-                )
-            else:
-                # Re-raise non-NotFound errors for callers to handle
-                raise
+
+        client.add_secret_version(
+            request={
+                "parent": f"projects/{project}/secrets/{secret_id}",
+                "payload": {"data": payload.encode()},
+            }
+        )
+
     return
 
 
