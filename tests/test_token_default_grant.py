@@ -1,0 +1,33 @@
+import pytest
+import datetime
+
+pytest.importorskip("fastapi")
+pytest.importorskip("argon2")
+from fastapi.testclient import TestClient
+from app.main import app
+
+
+def test_token_endpoint_defaults_to_client_credentials(monkeypatch):
+    # Monkeypatch core functions to avoid Firestore and secret backends
+    from app import core
+    from app import keys
+
+    # Build fake client record
+    fake_rec = {"client_id": "client1", "secret_hash": "abc", "salt": None, "scopes": ["x"]}
+    monkeypatch.setattr(core, "_get_client_record", lambda client_id: fake_rec)
+    monkeypatch.setattr(
+        core, "_check_client_secret_hash", lambda secret_hash, provided, salt=None: True
+    )
+
+    # Provide a keypair from app.keys.generate_keypair
+    priv, _ = keys.generate_keypair()
+    today_kid = datetime.date.today().strftime("%Y%m%d")
+    monkeypatch.setattr(keys, "ensure_key_for_date", lambda date: today_kid)
+    monkeypatch.setattr(keys, "get_private_pem_for_date", lambda kid: priv)
+
+    client = TestClient(app)
+    resp = client.post("/token", data={"client_id": "client1", "client_secret": "s"})
+    assert resp.status_code == 200, resp.text
+    j = resp.json()
+    assert "access_token" in j
+    assert "expires_in" in j

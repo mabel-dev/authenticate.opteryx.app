@@ -1,4 +1,5 @@
 import secrets
+from typing import List
 from typing import Optional
 
 from argon2 import PasswordHasher
@@ -24,6 +25,7 @@ def admin_register(
     client_id: str = Form(...),
     client_secret: str = Form(None),
     status: str = Form("not-activated"),
+    scopes: Optional[str] = Form(None),
     x_admin_token: Optional[str] = Header(None),
 ):
     _require_admin(x_admin_token)
@@ -36,12 +38,25 @@ def admin_register(
 
     db = _get_firestore_client()
 
+    # Check whether client already exists
+    doc_ref = db.collection("auth_clients").document(client_id)
+    existing = doc_ref.get()
+    if existing and getattr(existing, "exists", False):
+        raise HTTPException(status_code=409, detail=f"client already exists: {client_id}")
+
+    # Parse incoming scopes string into a list (comma-separated)
+    scopes_list: List[str] = []
+    if scopes:
+        scopes_list = [s.strip() for s in scopes.split(",") if s.strip()]
+
     logger.info(f"admin_register: storing client {client_id} in Firestore")
-    db.collection("auth_clients").document(client_id).set(
+    # store additional 'scopes' field
+    doc_ref.set(
         {
             "secret_hash": secret_hash,
             "salt": salt,
             "status": status,
+            "scopes": scopes_list,
             "created_at": firestore.SERVER_TIMESTAMP,  # type: ignore
         }
     )
@@ -72,16 +87,6 @@ def admin_reset(
         {"secret_hash": secret_hash, "salt": salt, "updated_at": firestore.SERVER_TIMESTAMP}
     )  # type: ignore
     logger.info(f"admin_reset: firestore update succeeded for {client_id}")
-
-
-@router.delete("/clients/{client_id}")
-def admin_delete(client_id: str, x_admin_token: Optional[str] = Header(None)):
-    _require_admin(x_admin_token)
-    db = _get_firestore_client()
-
-    logger.info(f"admin_delete: deleting {client_id} from Firestore")
-    db.collection("auth_clients").document(client_id).delete()
-    logger.info(f"admin_delete: firestore delete succeeded for {client_id}")
 
 
 @router.patch("/clients/{client_id}/status")
