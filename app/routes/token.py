@@ -64,7 +64,7 @@ def token_endpoint(
         "aud": "opteryx",
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
-        "scope": rec.get("scope", ""),
+        "scope": ",".join(rec.get("scopes", [])),
     }
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
     return {"access_token": token, "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS, "kid": kid}
