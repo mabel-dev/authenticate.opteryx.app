@@ -20,6 +20,9 @@ logger.setLevel(5)
 
 _PH = PasswordHasher()
 
+ACCESS_TOKEN_EXPIRATION_MINUTES = 60  # default 60 minutes
+ACCESS_TOKEN_EXPIRATION_SECONDS = ACCESS_TOKEN_EXPIRATION_MINUTES * 60
+
 
 def _check_client_secret_hash(secret_hash: str, provided: str, salt: Optional[str] = None) -> bool:
     # If argon2 is present, try to verify. If a salt is provided, we expect the secret_hash
@@ -100,4 +103,6 @@ __all__ = [
     "_get_client_record",
     "_get_firestore_client",
     "_detect_project",
+    "ACCESS_TOKEN_EXPIRATION_MINUTES",
+    "ACCESS_TOKEN_EXPIRATION_SECONDS",
 ]
