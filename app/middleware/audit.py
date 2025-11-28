@@ -2,11 +2,12 @@ import time
 
 from jose import JWTError
 from jose import jwt as jose_jwt
+from orso.logging import get_logger
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-from app.core import logger
+logger = get_logger()
 
 
 class AuditMiddleware(BaseHTTPMiddleware):
