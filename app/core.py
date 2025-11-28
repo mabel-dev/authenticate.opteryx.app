@@ -7,6 +7,9 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
 from google.cloud import firestore  # type: ignore
+from orso.logging import get_logger
+
+logger = get_logger()
 
 _PH = PasswordHasher()
 
