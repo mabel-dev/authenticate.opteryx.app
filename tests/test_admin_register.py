@@ -1,0 +1,81 @@
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("argon2")
+from fastapi.testclient import TestClient
+from types import SimpleNamespace
+
+from app.main import app
+
+
+class DummyDoc:
+    def __init__(self):
+        self.data = None
+        self.exists = False
+
+    def get(self):
+        return SimpleNamespace(exists=self.exists)
+
+    def set(self, data):
+        self.data = data
+        self.exists = True
+
+
+class DummyCollection:
+    def __init__(self):
+        self.docs = {}
+
+    def document(self, doc_id):
+        if doc_id not in self.docs:
+            self.docs[doc_id] = DummyDoc()
+        return self.docs[doc_id]
+
+
+class DummyDB:
+    def __init__(self):
+        self._collections = {"auth_clients": DummyCollection()}
+
+    def collection(self, name):
+        return self._collections[name]
+
+
+def test_admin_register_with_scopes(monkeypatch):
+    # prepare environment and monkeypatches
+    monkeypatch.setenv("AUTH_ADMIN_TOKEN", "admin-secret")
+
+    from app import core
+
+    dummy_db = DummyDB()
+    monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
+
+    client = TestClient(app)
+    data = {
+        "client_id": "my-client",
+        "client_secret": "secret",
+        "status": "not-activated",
+        "scopes": "read,write",
+    }
+    headers = {"x-admin-token": "admin-secret"}
+    resp = client.post("/v1/admin/register", data=data, headers=headers)
+    assert resp.status_code == 200
+    stored = dummy_db.collection("auth_clients").document("my-client").data
+    assert stored is not None
+    assert stored.get("scopes") == ["read", "write"]
+
+
+def test_admin_register_fails_if_already_exists(monkeypatch):
+    monkeypatch.setenv("AUTH_ADMIN_TOKEN", "admin-secret")
+    from app import core
+
+    dummy_db = DummyDB()
+    # create pre-existing doc
+    doc = dummy_db.collection("auth_clients").document("my-client")
+    doc.exists = True
+    doc.data = {"secret_hash": "abc"}
+    monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
+
+    client = TestClient(app)
+    data = {"client_id": "my-client", "client_secret": "secret"}
+    headers = {"x-admin-token": "admin-secret"}
+    resp = client.post("/v1/admin/register", data=data, headers=headers)
+    assert resp.status_code == 409

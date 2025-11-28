@@ -26,7 +26,8 @@ class TokenResponse(BaseModel):
 @router.post("/token", response_model=TokenResponse)
 def token_endpoint(
     request: Request,
-    grant_type: str = Form(...),
+    # Default to client_credentials when omitted from form data
+    grant_type: str = Form("client_credentials"),
     client_id: str = Form(...),
     client_secret: str = Form(...),
 ):
