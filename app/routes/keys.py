@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 from fastapi.responses import ORJSONResponse
 
-router = APIRouter()
+router = APIRouter(tags=["authentication"])
 
 
 @router.get("/jwks", response_class=ORJSONResponse)
