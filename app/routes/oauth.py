@@ -1,12 +1,27 @@
+import os
+import time
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
 from typing import Any
 from typing import Dict
 from typing import Optional
 
 from fastapi import APIRouter
 from fastapi import Form
+from fastapi import Header
 from fastapi import HTTPException
 from fastapi import Request
 from fastapi.responses import ORJSONResponse
+from jose import jwt
+
+from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
+from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
+from app.core import _check_client_secret_hash
+from app.core import _get_client_record
+from app.core import _get_firestore_client
+from app.keys import get_private_pem_for_date
+from app.keys import public_jwk_for_date
 
 router = APIRouter()
 
@@ -42,47 +57,162 @@ def authorize(
 
 @router.post("/oauth/token")
 def oauth_token(
+    request: Request,
     grant_type: str = Form(...),
-    code: Optional[str] = Form(None),
-    redirect_uri: Optional[str] = Form(None),
+    _code: Optional[str] = Form(None),
+    _redirect_uri: Optional[str] = Form(None),
     client_id: Optional[str] = Form(None),
     client_secret: Optional[str] = Form(None),
     refresh_token: Optional[str] = Form(None),
-    code_verifier: Optional[str] = Form(None),
-    scope: Optional[str] = Form(None),
+    _code_verifier: Optional[str] = Form(None),
+    _scope: Optional[str] = Form(None),
 ):
-    _ = (
-        grant_type,
-        code,
-        redirect_uri,
-        client_id,
-        client_secret,
-        refresh_token,
-        code_verifier,
-        scope,
-    )
-    # Existing client_credentials is handled at POST /token; this stub will be expanded for
-    # authorization_code and refresh_token grants.
-    _not_implemented(
-        "oauth2 token endpoint not yet implemented for authorization_code/refresh_token"
-    )
+    # Support refresh_token grant; authorization_code still unimplemented
+    if grant_type == "refresh_token":
+        if not client_id or not client_secret:
+            raise HTTPException(status_code=400, detail="client authentication required")
+        rec = _get_client_record(client_id)
+        if not rec:
+            raise HTTPException(status_code=401, detail="invalid client")
+        status = rec.get("status", "active")
+        if status != "active":
+            raise HTTPException(status_code=403, detail=f"client not active: {status}")
+        secret_hash = rec.get("secret_hash")
+        salt = rec.get("salt")
+        if not secret_hash or not _check_client_secret_hash(secret_hash, client_secret, salt=salt):
+            raise HTTPException(status_code=401, detail="invalid client")
+
+        # Validate refresh token in Firestore
+        db = _get_firestore_client()
+        docs = list(
+            db.collection("oauth_refresh_tokens")
+            .where("refresh_token", "==", refresh_token)
+            .limit(1)
+            .stream()
+        )
+        if not docs:
+            raise HTTPException(status_code=401, detail="invalid refresh token")
+        doc = docs[0]
+        data = doc.to_dict()
+        if data.get("revoked"):
+            raise HTTPException(status_code=401, detail="refresh token revoked")
+        expires = data.get("expires_at")
+        if expires and expires.timestamp() < time.time():
+            raise HTTPException(status_code=401, detail="refresh token expired")
+
+        # Issue a new access token
+        now = datetime.now(timezone.utc)
+        exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
+        use_date = now.date()
+        kid = use_date.strftime("%Y%m%d")
+        private_pem = get_private_pem_for_date(kid)
+        if not private_pem:
+            raise HTTPException(status_code=500, detail="signing key not available")
+        payload = {
+            "sub": data.get("sub", rec.get("client_id")),
+            # Use request base URL as the issuer so the token reflects the
+            # actual service URL being requested.
+            "iss": str(request.base_url).rstrip("/"),
+            "aud": os.environ.get("DATA_AUDIENCE", "opteryx-api"),
+            "iat": int(now.timestamp()),
+            "exp": int(exp.timestamp()),
+            "scope": data.get("scope", ""),
+        }
+        token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
+            "refresh_token": refresh_token,
+        }
+
+    if grant_type == "authorization_code":
+        _not_implemented("authorization_code grant not implemented yet")
+    # All other grants: not implemented here; client_credentials handled at /token
+    _not_implemented("oauth2 token endpoint not yet implemented for requested grant_type")
 
 
 @router.post("/oauth/introspect")
-def introspect(token: str = Form(...), token_type_hint: Optional[str] = Form(None)):
-    _ = (token, token_type_hint)
-    _not_implemented("token introspection not yet implemented")
+def introspect(token: str = Form(...), _token_type_hint: Optional[str] = Form(None)):
+    # Try to decode and verify as an access token JWT (RS256). If valid, return active plus claims
+    try:
+        header = jwt.get_unverified_header(token)
+        kid = header.get("kid")
+        if not kid:
+            return {"active": False}
+        pub_pem = public_jwk_for_date(kid)
+        if not pub_pem:
+            return {"active": False}
+        claims = jwt.decode(
+            token,
+            pub_pem,
+            algorithms=["RS256"],
+            audience=os.environ.get("DATA_AUDIENCE", "opteryx-api"),
+        )
+        now = int(datetime.now(timezone.utc).timestamp())
+        if claims.get("exp", 0) < now:
+            return {"active": False}
+        # Return the claims for introspection, conforming to RFC7662
+        response = {"active": True}
+        response.update(
+            {k: v for k, v in claims.items() if k in ("sub", "iss", "aud", "exp", "iat", "scope")}
+        )
+        return response
+    except Exception:
+        return {"active": False}
 
 
 @router.post("/oauth/revoke")
-def revoke(token: str = Form(...), token_type_hint: Optional[str] = Form(None)):
-    _ = (token, token_type_hint)
-    _not_implemented("token revocation not yet implemented")
+def revoke(token: str = Form(...), _token_type_hint: Optional[str] = Form(None)):
+    # If the token appears to be a refresh token, mark it revoked in Firestore
+    db = _get_firestore_client()
+    # Try to find a refresh token entry by the token string
+    docs = list(
+        db.collection("oauth_refresh_tokens").where("refresh_token", "==", token).limit(1).stream()
+    )
+    if docs:
+        doc = docs[0]
+        doc.reference.update({"revoked": True, "revoked_at": datetime.utcnow()})  # type: ignore
+        return {"revoked": True}
+    # If not a refresh token, try to parse as access token and fallback (we don't persist access tokens)
+    try:
+        header = jwt.get_unverified_header(token)
+        kid = header.get("kid")
+        if not kid:
+            return {"revoked": False}
+        pub_pem = public_jwk_for_date(kid)
+        if not pub_pem:
+            return {"revoked": False}
+        # Can't mark JWTs as revoked without a persisted store; return success per RFC7009
+        return {"revoked": True}
+    except Exception:
+        return {"revoked": False}
 
 
 @router.get("/oauth/userinfo")
-def userinfo():
-    _not_implemented("userinfo endpoint not yet implemented")
+def userinfo(authorization: Optional[str] = Header(None)):
+    # Expect 'Bearer <token>' as Authorization header
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="missing bearer token")
+    token = authorization.split(" ", 1)[1]
+    try:
+        header = jwt.get_unverified_header(token)
+        kid = header.get("kid")
+        pub_pem = public_jwk_for_date(kid)
+        claims = jwt.decode(
+            token,
+            pub_pem,
+            algorithms=["RS256"],
+            audience=os.environ.get("DATA_AUDIENCE", "opteryx-api"),
+        )
+        # Return a minimal userinfo set
+        return {
+            "sub": claims.get("sub"),
+            "scope": claims.get("scope", ""),
+            "aud": claims.get("aud"),
+        }
+    except Exception:
+        raise HTTPException(status_code=401, detail="invalid token")
 
 
 def _well_known_metadata(base: str) -> Dict[str, Any]:
