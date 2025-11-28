@@ -7,16 +7,6 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
 from google.cloud import firestore  # type: ignore
-from orso.logging import get_logger
-from orso.logging import set_log_name
-
-# Setup logger
-set_log_name("opteryx-auth")
-logger = get_logger()
-logger.setLevel(5)
-
-# Attempts to load clients from ENV or default
-
 
 _PH = PasswordHasher()
 
