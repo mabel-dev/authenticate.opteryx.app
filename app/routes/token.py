@@ -66,6 +66,7 @@ def token_endpoint(
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
         "scope": ",".join(rec.get("scopes", [])),
+        "worker": rec.get("worker", ""),
     }
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
     return {"access_token": token, "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS, "kid": kid}
