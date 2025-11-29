@@ -123,14 +123,6 @@ def list_known_kids() -> list:
     return sorted(kids)
 
 
-def _parse_kid_date(kid: str) -> datetime.date:
-    """Parse a YYYYMMDD `kid` into a datetime.date; fall back to today on failure."""
-    try:
-        return datetime.datetime.strptime(kid, "%Y%m%d").date()
-    except Exception:
-        return datetime.date.today()
-
-
 def _date_secret_id_for_kid(kid: str, suffix: str) -> str:
     """Return a secret id string for the daily secret corresponding to `kid` and suffix.
 
@@ -233,6 +225,8 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
                     # ignore errors while attempting to create
                     pass
                 return None
+
+            # NOTE: removed embedded get_secret_value; use top-level helper get_secret_value.
             # iterate versions (API returns an iterator; convert to list to inspect newest first)
             vers = [v for v in versions]
             # sort by createTime descending if available
@@ -268,5 +262,25 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
         if priv and pub:
             return priv, pub
         return None
+    except Exception:
+        return None
+
+
+def get_secret_value(secret_name: str) -> Optional[str]:
+    """Return the secret payload as a string for a named secret resource.
+
+    Accepts either a full resource path `projects/{project}/secrets/{secret}`
+    or a secret identifier; in the latter case the function will use the
+    detected project and access `projects/{project}/secrets/{secret}/versions/latest`.
+    Returns None on errors.
+    """
+    try:
+        backend, client, project = get_secret_backend()
+        if secret_name.startswith("projects/"):
+            name = f"{secret_name}/versions/latest"
+        else:
+            name = f"projects/{project}/secrets/{secret_name}/versions/latest"
+        payload = client.access_secret_version(request={"name": name}).payload.data.decode()
+        return payload
     except Exception:
         return None

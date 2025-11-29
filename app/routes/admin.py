@@ -26,6 +26,7 @@ def admin_register(
     client_secret: str = Form(None),
     status: str = Form("not-activated"),
     scopes: Optional[str] = Form(None),
+    worker: Optional[str] = Form(None),
     x_admin_token: Optional[str] = Header(None),
 ):
     _require_admin(x_admin_token)
@@ -57,6 +58,7 @@ def admin_register(
             "salt": salt,
             "status": status,
             "scopes": scopes_list,
+            "worker": worker or "",
             "created_at": firestore.SERVER_TIMESTAMP,  # type: ignore
         }
     )

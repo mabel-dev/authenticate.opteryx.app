@@ -41,7 +41,9 @@ class DummyDB:
 
 def test_admin_register_with_scopes(monkeypatch):
     # prepare environment and monkeypatches
-    monkeypatch.setenv("AUTH_ADMIN_TOKEN", "admin-secret")
+    from app import secret_store
+
+    monkeypatch.setattr(secret_store, "get_secret_value", lambda name: "admin-secret")
 
     from app import core
 
@@ -61,10 +63,13 @@ def test_admin_register_with_scopes(monkeypatch):
     stored = dummy_db.collection("auth_clients").document("my-client").data
     assert stored is not None
     assert stored.get("scopes") == ["read", "write"]
+    assert stored.get("worker") == ""
 
 
 def test_admin_register_fails_if_already_exists(monkeypatch):
-    monkeypatch.setenv("AUTH_ADMIN_TOKEN", "admin-secret")
+    from app import secret_store
+
+    monkeypatch.setattr(secret_store, "get_secret_value", lambda name: "admin-secret")
     from app import core
 
     dummy_db = DummyDB()
@@ -79,3 +84,28 @@ def test_admin_register_fails_if_already_exists(monkeypatch):
     headers = {"x-admin-token": "admin-secret"}
     resp = client.post("/v1/admin/register", data=data, headers=headers)
     assert resp.status_code == 409
+
+
+def test_admin_register_with_worker(monkeypatch):
+    from app import secret_store
+
+    monkeypatch.setattr(secret_store, "get_secret_value", lambda name: "admin-secret")
+    from app import core
+
+    dummy_db = DummyDB()
+    monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
+
+    client = TestClient(app)
+    data = {
+        "client_id": "my-client-2",
+        "client_secret": "secret",
+        "status": "not-activated",
+        "scopes": "read",
+        "worker": "w-123",
+    }
+    headers = {"x-admin-token": "admin-secret"}
+    resp = client.post("/v1/admin/register", data=data, headers=headers)
+    assert resp.status_code == 200
+    stored = dummy_db.collection("auth_clients").document("my-client-2").data
+    assert stored is not None
+    assert stored.get("worker") == "w-123"

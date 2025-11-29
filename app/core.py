@@ -9,6 +9,8 @@ from fastapi import HTTPException
 from google.cloud import firestore  # type: ignore
 from orso.logging import get_logger
 
+from app import secret_store
+
 logger = get_logger()
 
 _PH = PasswordHasher()
@@ -84,7 +86,13 @@ def _get_client_record(client_id: str) -> Optional[dict]:
 
 
 def _require_admin(token: Optional[str]) -> None:
-    admin_token = os.environ.get("AUTH_ADMIN_TOKEN")
+    # Try to read the admin token from GCP Secret Manager path; detect project dynamically
+    admin_token = None
+    if not admin_token:
+        try:
+            admin_token = secret_store.get_secret_value("sudo-password")
+        except Exception:
+            admin_token = None
     if not admin_token:
         raise HTTPException(status_code=403, detail="admin actions not permitted")
     if not token or not hmac.compare_digest(str(token), str(admin_token)):
