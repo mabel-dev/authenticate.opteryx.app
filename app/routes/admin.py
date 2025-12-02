@@ -2,6 +2,8 @@ import secrets
 from typing import List
 from typing import Optional
 
+from app.core import _get_firestore_client
+from app.core import _require_admin
 from argon2 import PasswordHasher
 from fastapi import APIRouter
 from fastapi import Form
@@ -9,9 +11,6 @@ from fastapi import Header
 from fastapi import HTTPException
 from google.cloud import firestore  # type: ignore
 from orso.logging import get_logger
-
-from app.core import _get_firestore_client
-from app.core import _require_admin
 
 logger = get_logger()
 

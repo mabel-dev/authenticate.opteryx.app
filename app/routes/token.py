@@ -2,17 +2,16 @@ from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 
+from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
+from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
+from app.core import _check_client_secret_hash
+from app.core import _get_client_record
 from fastapi import APIRouter
 from fastapi import Form
 from fastapi import HTTPException
 from fastapi import Request
 from jose import jwt
 from pydantic import BaseModel
-
-from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
-from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
-from app.core import _check_client_secret_hash
-from app.core import _get_client_record
 
 router = APIRouter(tags=["authentication"])
 

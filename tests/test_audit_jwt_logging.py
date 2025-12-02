@@ -1,16 +1,18 @@
 import pytest
+from app.main import app
+from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
 pytest.importorskip("jose")
-from fastapi.testclient import TestClient
-from app.main import app
 
 
 def test_audit_logs_jwt_sub(monkeypatch):
+    from datetime import datetime
+    from datetime import timezone
+
     from app import core
     from app import keys
     from jose import jwt as jose_jwt
-    from datetime import datetime, timezone
 
     # Capture any calls to logger.audit
     captured = []

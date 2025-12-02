@@ -1,11 +1,11 @@
+from types import SimpleNamespace
+
 import pytest
+from app.main import app
+from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
 pytest.importorskip("argon2")
-from fastapi.testclient import TestClient
-from types import SimpleNamespace
-
-from app.main import app
 
 
 class DummyDoc:

@@ -7,14 +7,6 @@ from typing import Any
 from typing import Dict
 from typing import Optional
 
-from fastapi import APIRouter
-from fastapi import Form
-from fastapi import Header
-from fastapi import HTTPException
-from fastapi import Request
-from fastapi.responses import ORJSONResponse
-from jose import jwt
-
 from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
@@ -22,6 +14,13 @@ from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.keys import get_private_pem_for_date
 from app.keys import public_jwk_for_date
+from fastapi import APIRouter
+from fastapi import Form
+from fastapi import Header
+from fastapi import HTTPException
+from fastapi import Request
+from fastapi.responses import ORJSONResponse
+from jose import jwt
 
 router = APIRouter()
 

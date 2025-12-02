@@ -1,7 +1,13 @@
 import base64
 import importlib
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
+
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jose import jwt
 
 # Skip this test if core crypto dependencies aren't available in the test environment.
 pytest.importorskip("cryptography")
@@ -11,10 +17,6 @@ try:
     keys_mod = importlib.import_module("app.keys")
 except Exception:
     pytest.skip("skipping JWKS validity tests; app package/imports not available")
-
-from jose import jwt
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 
 
 def _base64url_uint(i: int) -> str:

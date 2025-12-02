@@ -1,10 +1,11 @@
-import pytest
 import datetime
+
+import pytest
+from app.main import app
+from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
 pytest.importorskip("argon2")
-from fastapi.testclient import TestClient
-from app.main import app
 
 
 def test_token_endpoint_defaults_to_client_credentials(monkeypatch):
