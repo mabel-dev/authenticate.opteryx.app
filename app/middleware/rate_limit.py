@@ -24,7 +24,7 @@ RATE_LIMIT_REDIS_URL_SECRET_NAME = "connection-throttling-valkey"
 
 
 def _init_rate_limit_redis_client() -> Optional[aioredis.Redis]:
-    url = secret_store.get_secret(RATE_LIMIT_REDIS_URL_SECRET_NAME)
+    url = secret_store.get_secret_value(RATE_LIMIT_REDIS_URL_SECRET_NAME)
     if not url:
         return None
     try:
