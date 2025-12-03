@@ -1,6 +1,7 @@
 """Rate limiting middleware powered by Valkey Redis counters."""
 
-from typing import Optional, Tuple
+from typing import Optional
+from typing import Tuple
 
 import redis.asyncio as aioredis  # type: ignore[import]
 from app import secret_store
