@@ -114,7 +114,7 @@ def list_known_kids() -> list:
                     except Exception:
                         # If parsing fails, ignore expiry and include
                         exp_dt = None
-                    if exp_dt and exp_dt < datetime.datetime.utcnow():
+                    if exp_dt and exp_dt < datetime.datetime.now(datetime.timezone.utc):
                         continue
                 if kk:
                     kids.add(kk)
@@ -206,7 +206,8 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
                                 # When creating the secret here, set the same expiry into the secret metadata
                                 ts_retry = timestamp_pb2.Timestamp()
                                 ts_retry.FromDatetime(
-                                    datetime.datetime.utcnow() + datetime.timedelta(days=3)
+                                    datetime.datetime.now(datetime.timezone.utc)
+                                    + datetime.timedelta(days=3)
                                 )
                                 client.create_secret(
                                     request={
@@ -250,7 +251,7 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
                                 exp_dt = datetime.datetime.fromisoformat(expires)
                             except Exception:
                                 exp_dt = None
-                            if exp_dt and exp_dt < datetime.datetime.utcnow():
+                            if exp_dt and exp_dt < datetime.datetime.now(datetime.timezone.utc):
                                 continue
                         return data.get("pem")
                 except Exception:

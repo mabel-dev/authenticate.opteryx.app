@@ -128,7 +128,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         if not self._check_rate_limit(client_ip, path):
             logger.warning(
-                f"Rate limit exceeded for IP {client_ip} on path {path} ({request.method})",
+                f"Rate limit exceeded for IP {client_ip} on path {path} ({request.method})"
             )
             raise HTTPException(
                 status_code=429,

@@ -6,12 +6,16 @@ from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
+from app.validation import validate_client_id
 from fastapi import APIRouter
 from fastapi import Form
 from fastapi import HTTPException
 from fastapi import Request
 from jose import jwt
+from orso.logging import get_logger
 from pydantic import BaseModel
+
+logger = get_logger()
 
 router = APIRouter(tags=["authentication"])
 
@@ -33,18 +37,31 @@ def token_endpoint(
     if grant_type != "client_credentials":
         raise HTTPException(status_code=400, detail="unsupported grant_type")
 
+    # Validate client_id format
+    validate_client_id(client_id)
+
     rec = _get_client_record(client_id)
     if not rec:
-        raise HTTPException(status_code=401, detail="invalid client")
+        logger.warning(
+            f"Authentication failed: client not found - {client_id}",
+        )
+        raise HTTPException(status_code=401, detail="authentication failed")
 
     status = rec.get("status", "active")
     if status != "active":
-        raise HTTPException(status_code=403, detail=f"client not active: {status}")
+        logger.warning(
+            "Authentication failed: client not active",
+            extra={"client_id": client_id, "status": status},
+        )
+        raise HTTPException(status_code=401, detail="authentication failed")
 
     secret_hash = rec.get("secret_hash")
     salt = rec.get("salt")
     if not secret_hash or not _check_client_secret_hash(secret_hash, client_secret, salt=salt):
-        raise HTTPException(status_code=401, detail="invalid client")
+        logger.warning(
+            "Authentication failed: invalid secret",
+        )
+        raise HTTPException(status_code=401, detail="authentication failed")
 
     # Default to today's key
     now = datetime.now(timezone.utc)

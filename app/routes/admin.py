@@ -4,6 +4,9 @@ from typing import Optional
 
 from app.core import _get_firestore_client
 from app.core import _require_admin
+from app.validation import validate_client_id
+from app.validation import validate_scopes
+from app.validation import validate_worker
 from argon2 import PasswordHasher
 from fastapi import APIRouter
 from fastapi import Form
@@ -29,6 +32,12 @@ def admin_register(
     x_admin_token: Optional[str] = Header(None),
 ):
     _require_admin(x_admin_token)
+
+    # Validate inputs
+    validate_client_id(client_id)
+    validate_scopes(scopes)
+    validate_worker(worker)
+
     if not client_secret:
         client_secret = secrets.token_urlsafe(32)
 
@@ -71,6 +80,10 @@ def admin_reset(
     x_admin_token: Optional[str] = Header(None),
 ):
     _require_admin(x_admin_token)
+
+    # Validate client_id
+    validate_client_id(client_id)
+
     if not new_secret:
         new_secret = secrets.token_urlsafe(32)
 

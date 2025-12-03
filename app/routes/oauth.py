@@ -1,5 +1,4 @@
 import os
-import time
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -14,6 +13,8 @@ from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.keys import get_private_pem_for_date
 from app.keys import public_jwk_for_date
+from app.validation import validate_client_id
+from app.validation import validate_kid
 from fastapi import APIRouter
 from fastapi import Form
 from fastapi import Header
@@ -21,6 +22,9 @@ from fastapi import HTTPException
 from fastapi import Request
 from fastapi.responses import ORJSONResponse
 from jose import jwt
+from orso.logging import get_logger
+
+logger = get_logger()
 
 router = APIRouter()
 
@@ -70,16 +74,29 @@ def oauth_token(
     if grant_type == "refresh_token":
         if not client_id or not client_secret:
             raise HTTPException(status_code=400, detail="client authentication required")
+
+        # Validate client_id
+        validate_client_id(client_id)
+
         rec = _get_client_record(client_id)
         if not rec:
-            raise HTTPException(status_code=401, detail="invalid client")
+            logger.warning(
+                "OAuth token failed: client not found",
+                extra={"client_id": client_id, "grant_type": grant_type},
+            )
+            raise HTTPException(status_code=401, detail="authentication failed")
         status = rec.get("status", "active")
         if status != "active":
-            raise HTTPException(status_code=403, detail=f"client not active: {status}")
+            logger.warning(
+                "OAuth token failed: client not active",
+                extra={"client_id": client_id, "status": status},
+            )
+            raise HTTPException(status_code=401, detail="authentication failed")
         secret_hash = rec.get("secret_hash")
         salt = rec.get("salt")
         if not secret_hash or not _check_client_secret_hash(secret_hash, client_secret, salt=salt):
-            raise HTTPException(status_code=401, detail="invalid client")
+            logger.warning("OAuth token failed: invalid secret", extra={"client_id": client_id})
+            raise HTTPException(status_code=401, detail="authentication failed")
 
         # Validate refresh token in Firestore
         db = _get_firestore_client()
@@ -90,14 +107,24 @@ def oauth_token(
             .stream()
         )
         if not docs:
-            raise HTTPException(status_code=401, detail="invalid refresh token")
+            logger.warning(
+                "OAuth token failed: refresh token not found", extra={"client_id": client_id}
+            )
+            raise HTTPException(status_code=401, detail="authentication failed")
         doc = docs[0]
         data = doc.to_dict()
         if data.get("revoked"):
-            raise HTTPException(status_code=401, detail="refresh token revoked")
+            logger.warning(
+                "OAuth token failed: refresh token revoked", extra={"client_id": client_id}
+            )
+            raise HTTPException(status_code=401, detail="authentication failed")
         expires = data.get("expires_at")
-        if expires and expires.timestamp() < time.time():
-            raise HTTPException(status_code=401, detail="refresh token expired")
+        now_ts = datetime.now(timezone.utc).timestamp()
+        if expires and expires.timestamp() < now_ts:
+            logger.warning(
+                "OAuth token failed: refresh token expired", extra={"client_id": client_id}
+            )
+            raise HTTPException(status_code=401, detail="authentication failed")
 
         # Issue a new access token
         now = datetime.now(timezone.utc)
@@ -139,6 +166,14 @@ def introspect(token: str = Form(...), _token_type_hint: Optional[str] = Form(No
         kid = header.get("kid")
         if not kid:
             return {"active": False}
+
+        # Validate KID format
+        try:
+            validate_kid(kid)
+        except HTTPException:
+            logger.warning("Introspect failed: invalid KID format", extra={"kid": kid})
+            return {"active": False}
+
         pub_pem = public_jwk_for_date(kid)
         if not pub_pem:
             return {"active": False}
@@ -171,7 +206,7 @@ def revoke(token: str = Form(...), _token_type_hint: Optional[str] = Form(None))
     )
     if docs:
         doc = docs[0]
-        doc.reference.update({"revoked": True, "revoked_at": datetime.utcnow()})  # type: ignore
+        doc.reference.update({"revoked": True, "revoked_at": datetime.now(timezone.utc)})  # type: ignore
         return {"revoked": True}
     # If not a refresh token, try to parse as access token and fallback (we don't persist access tokens)
     try:
@@ -192,11 +227,16 @@ def revoke(token: str = Form(...), _token_type_hint: Optional[str] = Form(None))
 def userinfo(authorization: Optional[str] = Header(None)):
     # Expect 'Bearer <token>' as Authorization header
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="missing bearer token")
+        logger.warning("Userinfo failed: missing bearer token")
+        raise HTTPException(status_code=401, detail="authentication failed")
     token = authorization.split(" ", 1)[1]
     try:
         header = jwt.get_unverified_header(token)
         kid = header.get("kid")
+
+        # Validate KID format
+        validate_kid(kid)
+
         pub_pem = public_jwk_for_date(kid)
         claims = jwt.decode(
             token,
@@ -210,8 +250,11 @@ def userinfo(authorization: Optional[str] = Header(None)):
             "scope": claims.get("scope", ""),
             "aud": claims.get("aud"),
         }
-    except Exception:
-        raise HTTPException(status_code=401, detail="invalid token")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("Userinfo failed: token validation error", extra={"error": str(e)})
+        raise HTTPException(status_code=401, detail="authentication failed")
 
 
 def _well_known_metadata(base: str) -> Dict[str, Any]:
