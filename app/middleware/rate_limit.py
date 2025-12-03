@@ -1,14 +1,17 @@
 """Rate limiting middleware for authentication endpoints.
 
-Implements token bucket algorithm with in-memory storage.
-For production, consider using Redis for distributed rate limiting.
+Implements token bucket algorithm with Redis-backed counters and an in-memory
+fallback when Redis is unavailable (useful for tests and local development).
 """
 
 import time
 from collections import defaultdict
 from typing import Dict
+from typing import Optional
 from typing import Tuple
 
+import redis.asyncio as aioredis
+from app import secret_store
 from fastapi import HTTPException
 from fastapi import Request
 from fastapi import Response
@@ -16,6 +19,18 @@ from orso.logging import get_logger
 from starlette.middleware.base import BaseHTTPMiddleware
 
 logger = get_logger()
+
+RATE_LIMIT_REDIS_URL_SECRET_NAME = "connection-throttling-valkey"
+
+
+def _init_rate_limit_redis_client() -> Optional[aioredis.Redis]:
+    url = secret_store.get_secret(RATE_LIMIT_REDIS_URL_SECRET_NAME)
+    if not url:
+        return None
+    try:
+        return aioredis.from_url(url, encoding="utf-8", decode_responses=True)
+    except (aioredis.RedisError, ValueError):
+        return None
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -34,6 +49,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self._buckets: Dict[Tuple[str, str], Tuple[float, float]] = defaultdict(
             lambda: (0.0, time.time())
         )
+        self._redis_client = _init_rate_limit_redis_client()
         # Cleanup counter to prevent memory leak
         self._request_count = 0
         self._cleanup_threshold = 1000
@@ -86,31 +102,38 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if stale_keys:
             logger.debug(f"Cleaned up {len(stale_keys)} stale rate limit buckets")
 
-    def _check_rate_limit(self, ip: str, path: str) -> bool:
+    async def _check_rate_limit(self, ip: str, path: str) -> bool:
         """Check if request should be allowed based on rate limit.
 
         Returns:
             True if request should be allowed, False if rate limited
         """
         max_requests, window = self._get_rate_limit_config(path)
-        bucket_key = (ip, path)
+        if self._redis_client:
+            return await self._check_rate_limit_redis(ip, path, max_requests, window)
+        return self._check_rate_limit_memory(ip, path, max_requests, window)
 
-        now = time.time()
-        tokens, last_refill = self._buckets.get(bucket_key, (max_requests, now))
-
-        # Calculate token refill based on time elapsed
-        elapsed = now - last_refill
-        refill_rate = max_requests / window  # tokens per second
-        tokens = min(max_requests, tokens + elapsed * refill_rate)
-
-        # Try to consume one token
-        if tokens >= 1.0:
-            self._buckets[bucket_key] = (tokens - 1.0, now)
+    async def _check_rate_limit_redis(
+        self, ip: str, path: str, max_requests: int, window: int
+    ) -> bool:
+        """Redis-based rate limiting using a sliding counter per key."""
+        key = self._rate_limit_redis_key(ip, path)
+        try:
+            count = await self._redis_client.incr(key)
+            if count == 1:
+                await self._redis_client.expire(key, window)
+            return count <= max_requests
+        except aioredis.RedisError:  # pragma: no cover - fallback path for integration
+            logger.warning(
+                "Redis rate limiting unavailable; failing open",
+            )
+            self._redis_client = None
             return True
-        else:
-            # Rate limited - update last_refill to prevent drift
-            self._buckets[bucket_key] = (tokens, now)
-            return False
+
+    def _rate_limit_redis_key(self, ip: str, path: str) -> str:
+        """Build the Redis key used to track counts per IP/path."""
+        sanitized_path = path if path.startswith("/") else f"/{path}"
+        return f"rate_limit:{ip}:{sanitized_path}"
 
     async def dispatch(self, request: Request, call_next):
         """Process request with rate limiting."""
@@ -126,7 +149,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         client_ip = self._get_client_ip(request)
         path = request.url.path
 
-        if not self._check_rate_limit(client_ip, path):
+        allowed = await self._check_rate_limit(client_ip, path)
+
+        if not allowed:
             logger.warning(
                 f"Rate limit exceeded for IP {client_ip} on path {path} ({request.method})"
             )

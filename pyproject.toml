@@ -8,18 +8,19 @@ version = "0.0.0"
 description = "Opteryx Auth service"
 requires-python = ">=3.11"
 dependencies = [
-    "fastapi==0.101.0",
-    "uvicorn[standard]==0.23.2",
-    "python-jose[cryptography]==3.3.0",
-    "cryptography>=40.0.0",
-    "requests>=2.30.0",
-    "python-multipart>=0.0.6",
-    "google-cloud-secret-manager>=2.19.0",
-    "google-cloud-firestore>=2.10.0",
-    "argon2-cffi>=21.3.0",
-    "orjson>=3.9.0",
-    "orso",
-    "opteryx==0.26.2b1954"
+    "fastapi==0.123.5",
+    "uvicorn[standard]==0.38.0",
+    "python-jose[cryptography]==3.5.0",
+    "cryptography==46.0.3",
+    "requests==2.32.5",
+    "python-multipart==0.0.20",
+    "google-cloud-secret-manager==2.25.0",
+    "google-cloud-firestore==2.28.1",
+    "argon2-cffi==25.1.0",
+    "orjson==3.11.4",
+    "orso==0.0.226",
+    "redis==7.1.0",
+    "opteryx==0.26.1"
 ]
 
 [tool.isort]

@@ -75,9 +75,15 @@ def token_endpoint(
         raise HTTPException(status_code=500, detail="signing key not available")
 
     exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
+
+    # Build issuer URL, respecting X-Forwarded-Proto for services behind HTTPS terminators
+    base_url = str(request.base_url).rstrip("/")
+    if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
+        base_url = base_url.replace("http://", "https://", 1)
+
     payload = {
         "sub": client_id,
-        "iss": str(request.base_url).rstrip("/"),
+        "iss": base_url,
         "aud": "opteryx",
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),

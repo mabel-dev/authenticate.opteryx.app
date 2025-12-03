@@ -134,11 +134,17 @@ def oauth_token(
         private_pem = get_private_pem_for_date(kid)
         if not private_pem:
             raise HTTPException(status_code=500, detail="signing key not available")
+
+        # Build issuer URL, respecting X-Forwarded-Proto for services behind HTTPS terminators
+        base_url = str(request.base_url).rstrip("/")
+        if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
+            base_url = base_url.replace("http://", "https://", 1)
+
         payload = {
             "sub": data.get("sub", rec.get("client_id")),
             # Use request base URL as the issuer so the token reflects the
             # actual service URL being requested.
-            "iss": str(request.base_url).rstrip("/"),
+            "iss": base_url,
             "aud": os.environ.get("DATA_AUDIENCE", "opteryx-api"),
             "iat": int(now.timestamp()),
             "exp": int(exp.timestamp()),
