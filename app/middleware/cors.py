@@ -1,0 +1,55 @@
+"""CORS (Cross-Origin Resource Sharing) middleware configuration.
+
+This module provides secure CORS configuration for the authentication service.
+By default, CORS is restrictive and requires explicit origin configuration.
+"""
+
+import os
+
+from fastapi.middleware.cors import CORSMiddleware
+from orso.logging import get_logger
+
+logger = get_logger()
+
+CORS_ORIGINS = [
+    "https://opteryx.com",
+]
+
+
+def get_cors_origins() -> list[str]:
+    """Get allowed CORS origins from environment configuration.
+
+    Returns:
+        List of allowed origin URLs, or empty list if none configured.
+        Returns ["*"] only if CORS_ALLOW_ALL=true (development mode).
+    """
+    # Check for development mode first
+    if os.environ.get("CORS_ALLOW_ALL", "").lower() == "true":
+        logger.error("CORS_ALLOW_ALL is enabled - this should only be used in development!")
+        return ["*"]
+
+    if CORS_ORIGINS:
+        logger.info(f"CORS enabled for origins: {CORS_ORIGINS}")
+
+    return CORS_ORIGINS
+
+
+def configure_cors(app) -> None:
+    """Configure CORS middleware on the FastAPI app.
+
+    Args:
+        app: FastAPI application instance
+    """
+    allowed_origins = get_cors_origins()
+
+    if allowed_origins == ["*"]:
+        logger.warning("CORS enabled for ALL origins - not recommended for production")
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins if allowed_origins else [],
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],  # Only allow necessary methods
+        allow_headers=["Authorization", "Content-Type", "X-Admin-Token"],
+        max_age=3600,  # Cache preflight requests for 1 hour
+    )

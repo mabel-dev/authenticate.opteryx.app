@@ -6,7 +6,7 @@ Structure
 - `app/main.py` — minimal FastAPI app entrypoint (wires middleware and routers)
 - `app/core.py` — shared utilities (client cache, Firestore helper, hashing methods)
 - `app/routes/` — HTTP routes grouped by concern (`token`, `admin`, `health`, `keys`)
-- `app/middleware/` — custom middleware (e.g., `audit`)
+- `app/middleware/` — custom middleware (`audit`, `rate_limit`)
 - `app/adapters/` — adapters for external services (Firestore)
 - `app/keys.py`, `app/secret_store.py` — key rotation and secret storage
 - `cloudbuild/` — Cloud Build configuration and scripts
@@ -61,6 +61,16 @@ Endpoints
 
 Security
 - Keys are stored in `app/secret_store.py` with either a filesystem fallback or GCP Secret Manager when `GCP_PROJECT` is set.
+- **Rate limiting** is enabled to prevent brute-force attacks (see `RATE_LIMITING_CORS.md`)
+- **CORS** is configurable via `CORS_ORIGINS` environment variable (see `RATE_LIMITING_CORS.md`)
+- **Argon2** password hashing with per-client salts for client secrets
+- **Audit logging** for all requests via middleware
+
+Rate Limiting & CORS
+- See [RATE_LIMITING_CORS.md](./RATE_LIMITING_CORS.md) for detailed configuration
+- Configure allowed origins via `CORS_ORIGINS` environment variable
+- Rate limits: 10 req/min for `/token`, 30 req/min for admin endpoints
+- Example: `.env.example`
 
 Secret Manager considerations
 - To enforce Secret Manager usage and prevent fallback to the filesystem, set the `SECRET_STORE_BACKEND=gcp` environment variable and ensure `GCP_PROJECT`, credentials, and the `google-cloud-secret-manager` package are available in your environment.
