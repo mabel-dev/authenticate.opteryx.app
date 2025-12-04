@@ -2,6 +2,7 @@ import base64
 import datetime
 from typing import Optional
 from typing import Tuple
+from functools import lru_cache
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -64,16 +65,16 @@ def ensure_key_for_date(dt: Optional[datetime.date] = None) -> str:
         return kid
     return kid
 
-
+@lru_cache(maxsize=4)
 def load_key_for_date(kid: str) -> Optional[Tuple[str, str]]:
     return secret_store.load_key(kid)
 
-
+@lru_cache(maxsize=4)
 def get_private_pem_for_date(kid: str) -> Optional[str]:
     kv = load_key_for_date(kid)
     return kv[0] if kv else None
 
-
+@lru_cache(maxsize=4)
 def public_jwk_for_date(kid: str) -> Optional[dict]:
     kv = load_key_for_date(kid)
     if not kv:
