@@ -1,5 +1,6 @@
 """Rate limiting middleware powered by Valkey Redis counters."""
 
+import os
 from typing import Optional
 from typing import Tuple
 
@@ -35,7 +36,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     def __init__(self, app):
         super().__init__(app)
-        self._redis_client = _init_rate_limit_redis_client()
+        self._redis_client = None
+        self._redis_init_attempted = False
 
     @staticmethod
     def _get_limit(path: str) -> Tuple[int, int]:
@@ -53,6 +55,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return f"rate_limit:{ip}:{sanitized}"
 
     async def _check_rate_limit(self, ip: str, path: str) -> bool:
+        if not self._redis_init_attempted:
+            self._redis_client = _init_rate_limit_redis_client()
+            self._redis_init_attempted = True
+
         max_requests, window = self._get_limit(path)
         if not self._redis_client:
             return True

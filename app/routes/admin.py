@@ -12,7 +12,7 @@ from fastapi import APIRouter
 from fastapi import Form
 from fastapi import Header
 from fastapi import HTTPException
-from google.cloud import firestore  # type: ignore
+from google.cloud import firestore
 from orso.logging import get_logger
 
 logger = get_logger()
@@ -67,7 +67,7 @@ def admin_register(
             "status": status,
             "scopes": scopes_list,
             "worker": worker or "",
-            "created_at": firestore.SERVER_TIMESTAMP,  # type: ignore
+            "created_at": firestore.SERVER_TIMESTAMP,
         }
     )
     logger.info(f"admin_register: firestore write succeeded for {client_id}")
@@ -98,7 +98,11 @@ def admin_reset(
     logger.info(f"admin_reset: updating secret_hash for {client_id} in Firestore")
     doc_ref = db.collection("auth_clients").document(client_id)
     doc_ref.update(
-        {"secret_hash": secret_hash, "salt": salt, "updated_at": firestore.SERVER_TIMESTAMP}
+        {
+            "secret_hash": secret_hash,
+            "salt": salt,
+            "updated_at": firestore.SERVER_TIMESTAMP,
+        }
     )  # type: ignore
     logger.info(f"admin_reset: firestore update succeeded for {client_id}")
 

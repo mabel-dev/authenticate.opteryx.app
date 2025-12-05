@@ -18,11 +18,15 @@ import json
 import os
 from typing import Optional
 from typing import Tuple
+from typing import TYPE_CHECKING
 
-import requests
-from google.api_core import exceptions as gcp_exceptions  # type: ignore
-from google.cloud import secretmanager  # type: ignore
-from google.protobuf import timestamp_pb2
+if TYPE_CHECKING:  # pragma: no cover - used only for typing
+    from google.api_core import exceptions as gcp_exceptions  # type: ignore
+    from google.cloud import secretmanager  # type: ignore
+    from google.protobuf import timestamp_pb2
+
+
+_SECRET_BACKEND: Optional[tuple[str, object, Optional[str]]] = None
 
 
 def _metadata_project() -> Optional[str]:
@@ -32,6 +36,8 @@ def _metadata_project() -> Optional[str]:
     """
     try:
         # Metadata server requires the header Metadata-Flavor: Google
+        import requests
+
         r = requests.get(
             "http://metadata.google.internal/computeMetadata/v1/project/project-id",
             headers={"Metadata-Flavor": "Google"},
@@ -69,13 +75,21 @@ def get_secret_backend() -> tuple[str, Optional[object], Optional[str]]:
     client is either the GCP Secret Manager client or None. The project value
     is the resolved GCP project id.
     """
+    global _SECRET_BACKEND
+    if _SECRET_BACKEND is not None:
+        return _SECRET_BACKEND
+
     project = _detect_project()
     if not project:
         raise RuntimeError(
             "GCP project could not be detected. Ensure GCP_PROJECT.* env vars are set or metadata server is reachable."
         )
+
+    from google.cloud import secretmanager  # type: ignore
+
     client = secretmanager.SecretManagerServiceClient()
-    return ("gcp", client, project)
+    _SECRET_BACKEND = ("gcp", client, project)
+    return _SECRET_BACKEND
 
 
 def list_known_kids() -> list:
@@ -144,6 +158,10 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
     # secret version contains JSON {"kid":..., "pem":..., "expires":...}.
     expires_dt = datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(days=4)
     expires_at = expires_dt.isoformat() + "Z"
+
+    from google.api_core import exceptions as gcp_exceptions  # type: ignore
+    from google.protobuf import timestamp_pb2
+
     ts = timestamp_pb2.Timestamp()
     ts.FromDatetime(expires_dt)
     for suffix, pem in (("private", priv_pem), ("public", pub_pem)):
@@ -182,6 +200,8 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
     """Load key material for `kid`. Returns (priv_pem, pub_pem) or None."""
     backend, client, project = get_secret_backend()
     # backend, client, project already retrieved; we use them below
+
+    from google.api_core import exceptions as gcp_exceptions  # type: ignore
 
     # Look up in the daily secrets for the specified kid. Search versions newest->oldest and
     # only return versions that haven't expired.

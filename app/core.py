@@ -2,13 +2,16 @@ import hmac
 import os
 import time
 from typing import Optional
+from typing import TYPE_CHECKING
 
 from app import secret_store
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
-from google.cloud import firestore  # type: ignore
 from orso.logging import get_logger
+
+if TYPE_CHECKING:  # pragma: no cover - import only for typing
+    from google.cloud import firestore  # type: ignore
 
 logger = get_logger()
 
@@ -60,13 +63,21 @@ def _detect_project() -> Optional[str]:
 
 _CLIENT_CACHE: dict = {}
 _CLIENT_CACHE_TTL = int(os.environ.get("CLIENT_CACHE_TTL", "60"))
+_FIRESTORE_CLIENT: Optional["firestore.Client"] = None
 
 
 def _get_firestore_client():
+    """Return a cached Firestore client to avoid recreating gRPC channels per request."""
+    global _FIRESTORE_CLIENT
+    if _FIRESTORE_CLIENT is not None:
+        return _FIRESTORE_CLIENT
+
+    from google.cloud import firestore  # type: ignore
+
     project = _detect_project()
     logger.info(f"_get_firestore_client: resolved GCP project={project}")
-    db = firestore.Client(project=project) if project else firestore.Client()
-    return db
+    _FIRESTORE_CLIENT = firestore.Client(project=project) if project else firestore.Client()
+    return _FIRESTORE_CLIENT
 
 
 def _get_client_record(client_id: str) -> Optional[dict]:
