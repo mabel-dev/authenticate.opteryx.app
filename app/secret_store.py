@@ -16,13 +16,11 @@ authentication, permissions, secret naming and versions more robustly.
 import datetime
 import json
 import os
+from typing import TYPE_CHECKING
 from typing import Optional
 from typing import Tuple
-from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - used only for typing
-    from google.api_core import exceptions as gcp_exceptions  # type: ignore
-    from google.cloud import secretmanager  # type: ignore
     from google.protobuf import timestamp_pb2
 
 

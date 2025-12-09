@@ -1,14 +1,15 @@
 import hmac
 import os
 import time
-from typing import Optional
 from typing import TYPE_CHECKING
+from typing import Optional
 
-from app import secret_store
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
 from orso.logging import get_logger
+
+from app import secret_store
 
 if TYPE_CHECKING:  # pragma: no cover - import only for typing
     from google.cloud import firestore  # type: ignore
@@ -17,7 +18,8 @@ logger = get_logger()
 
 _PH = PasswordHasher()
 
-ACCESS_TOKEN_EXPIRATION_MINUTES = 60  # default 60 minutes
+ACCESS_TOKEN_EXPIRATION_HOURS = 7
+ACCESS_TOKEN_EXPIRATION_MINUTES = ACCESS_TOKEN_EXPIRATION_HOURS * 60
 ACCESS_TOKEN_EXPIRATION_SECONDS = ACCESS_TOKEN_EXPIRATION_MINUTES * 60
 
 

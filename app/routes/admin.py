@@ -2,11 +2,6 @@ import secrets
 from typing import List
 from typing import Optional
 
-from app.core import _get_firestore_client
-from app.core import _require_admin
-from app.validation import validate_client_id
-from app.validation import validate_scopes
-from app.validation import validate_worker
 from argon2 import PasswordHasher
 from fastapi import APIRouter
 from fastapi import Form
@@ -14,6 +9,12 @@ from fastapi import Header
 from fastapi import HTTPException
 from google.cloud import firestore
 from orso.logging import get_logger
+
+from app.core import _get_firestore_client
+from app.core import _require_admin
+from app.validation import validate_client_id
+from app.validation import validate_scopes
+from app.validation import validate_worker
 
 logger = get_logger()
 
@@ -28,6 +29,7 @@ def admin_register(
     client_secret: str = Form(None),
     status: str = Form("not-activated"),
     scopes: Optional[str] = Form(None),
+    redirect_uris: Optional[str] = Form(None),
     worker: Optional[str] = Form(None),
     x_admin_token: Optional[str] = Header(None),
 ):
@@ -58,6 +60,11 @@ def admin_register(
     if scopes:
         scopes_list = [s.strip() for s in scopes.split(",") if s.strip()]
 
+    # Parse optional redirect_uris string into a list (comma-separated)
+    redirect_uris_list: List[str] = []
+    if redirect_uris:
+        redirect_uris_list = [s.strip() for s in redirect_uris.split(",") if s.strip()]
+
     logger.info(f"admin_register: storing client {client_id} in Firestore")
     # store additional 'scopes' field
     doc_ref.set(
@@ -67,6 +74,7 @@ def admin_register(
             "status": status,
             "scopes": scopes_list,
             "worker": worker or "",
+            "redirect_uris": redirect_uris_list,
             "created_at": firestore.SERVER_TIMESTAMP,
         }
     )

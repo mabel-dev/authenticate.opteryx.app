@@ -1,16 +1,16 @@
 """Rate limiting middleware powered by Valkey Redis counters."""
 
-import os
 from typing import Optional
 from typing import Tuple
 
 import redis.asyncio as aioredis  # type: ignore[import]
-from app import secret_store
 from fastapi import HTTPException
 from fastapi import Request
 from fastapi import Response
 from orso.logging import get_logger
 from starlette.middleware.base import BaseHTTPMiddleware
+
+from app import secret_store
 
 logger = get_logger()
 

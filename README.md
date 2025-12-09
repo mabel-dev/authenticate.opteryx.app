@@ -58,13 +58,69 @@ Endpoints
 - `POST /token` — client_credentials issuance
 - `POST /keys/ensure` — ensure key for a date
 - Admin endpoints under `/admin/*`
+ - `GET /oauth/authorize` — Authorization endpoint (Authorization Code + PKCE) for browser-based flows
+ - `POST /oauth/token` — Token endpoint (Authorization Code exchange + refresh token) for OAuth2 flows
 
-Security
+ Security
 - Keys are stored in `app/secret_store.py` with either a filesystem fallback or GCP Secret Manager when `GCP_PROJECT` is set.
 - **Rate limiting** is enabled to prevent brute-force attacks (see `RATE_LIMITING_CORS.md`)
 - **CORS** is configurable via `CORS_ORIGINS` environment variable (see `RATE_LIMITING_CORS.md`)
 - **Argon2** password hashing with per-client salts for client secrets
 - **Audit logging** for all requests via middleware
+
+Browser-based authorization (PKCE)
+- The auth service also supports a basic Authorization Code + PKCE flow for browser-based and public clients:
+	- `GET /oauth/authorize` — clients redirect the browser here to obtain an authorization code. The endpoint requires `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, and `code_challenge_method` (S256 preferred).
+	- `POST /oauth/token` — exchange an authorization code for an access_token and a refresh_token. Public clients should exchange the code using `code_verifier` instead of a client secret.
+	- Refresh tokens are stored server-side and a cookie named `opteryx_refresh` is set on the `POST /oauth/token` response (HttpOnly, Secure, SameSite=Lax). Frontend apps can use the cookie to refresh access tokens by calling the token endpoint with `grant_type=refresh_token`.
+
+Security considerations:
+- PKCE must be used for public clients; plain code_challenge may be accepted only for legacy clients.
+- Refresh tokens are set as HttpOnly cookies to avoid client-side JS access. Use HTTPS in production so cookies are marked Secure.
+- Do not use `client_credentials` from the browser, as it requires a client secret that cannot be kept safe in a public client.
+
+Example browser PKCE client (JavaScript)
+
+```javascript
+// Generate a code_verifier and code_challenge
+function base64URLEncode(buffer) {
+	return btoa(String.fromCharCode(...new Uint8Array(buffer)))
+		.replace(/\+/g, '-')
+		.replace(/\//g, '_')
+		.replace(/=+$/, '');
+}
+
+async function pkceChallengeFromVerifier(verifier) {
+	const encoder = new TextEncoder();
+	const data = encoder.encode(verifier);
+	const digest = await crypto.subtle.digest('SHA-256', data);
+	return base64URLEncode(digest);
+}
+
+// 1. Generate verifier + challenge, then redirect to authorize endpoint:
+const verifier = [...crypto.getRandomValues(new Uint8Array(64))].map(x => String.fromCharCode(x)).join('').slice(0,64);
+const challenge = await pkceChallengeFromVerifier(verifier);
+localStorage.setItem('pkce_verifier', verifier);
+window.location = `https://auth.example/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256`;
+
+// 2. At your redirect_uri: exchange code for tokens
+const code = new URLSearchParams(window.location.search).get('code');
+const verifierStored = localStorage.getItem('pkce_verifier');
+const resp = await fetch('https://auth.example/oauth/token', {
+	method: 'POST',
+	credentials: 'include', // include cookies for refresh token
+	headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+	body: new URLSearchParams({
+		'grant_type': 'authorization_code',
+		'code': code,
+		'redirect_uri': redirectUri,
+		'client_id': clientId,
+		'code_verifier': verifierStored,
+	})
+});
+const data = await resp.json();
+const accessToken = data.access_token; // keep in memory
+```
 
 Rate Limiting & CORS
 - See [RATE_LIMITING_CORS.md](./RATE_LIMITING_CORS.md) for detailed configuration

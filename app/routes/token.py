@@ -2,18 +2,21 @@ from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 
+from fastapi import APIRouter
+from fastapi import Form
+from fastapi import HTTPException
+from fastapi import JSONResponse
+from fastapi import Query
+from fastapi import Request
+from jose import jwt
+from orso.logging import get_logger
+from pydantic import BaseModel
+
 from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.validation import validate_client_id
-from fastapi import APIRouter
-from fastapi import Form
-from fastapi import HTTPException
-from fastapi import Request
-from jose import jwt
-from orso.logging import get_logger
-from pydantic import BaseModel
 
 logger = get_logger()
 
@@ -29,10 +32,10 @@ class TokenResponse(BaseModel):
 @router.post("/token", response_model=TokenResponse)
 def token_endpoint(
     request: Request,
-    # Default to client_credentials when omitted from form data
     grant_type: str = Form("client_credentials"),
     client_id: str = Form(...),
     client_secret: str = Form(...),
+    set_cookie: bool = Query(False),
 ):
     if grant_type != "client_credentials":
         raise HTTPException(status_code=400, detail="unsupported grant_type")
@@ -92,4 +95,19 @@ def token_endpoint(
         "memberships": rec.get("memberships", []),
     }
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
+
+    if set_cookie:
+        response = JSONResponse({"okay": True})
+        response.set_cookie(
+            domain="opteryx.app",
+            key="opteryx_token",
+            value=token,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            expires=ACCESS_TOKEN_EXPIRATION_SECONDS,
+            path="/",
+        )
+        return response
+
     return {"access_token": token, "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS, "kid": kid}

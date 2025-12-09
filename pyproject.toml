@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "opteryx-auth"
 version = "0.0.0"
 description = "Opteryx Auth service"
-requires-python = ">=3.11"
+requires-python = '>=3.13'
 dependencies = [
     "fastapi==0.123.5",
     "uvicorn[standard]==0.38.0",
