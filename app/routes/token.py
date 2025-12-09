@@ -5,9 +5,9 @@ from datetime import timezone
 from fastapi import APIRouter
 from fastapi import Form
 from fastapi import HTTPException
-from fastapi import JSONResponse
 from fastapi import Query
 from fastapi import Request
+from fastapi.responses import JSONResponse
 from jose import jwt
 from orso.logging import get_logger
 from pydantic import BaseModel
