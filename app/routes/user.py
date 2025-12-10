@@ -3,10 +3,10 @@
 import os
 from typing import Optional
 
-import jwt
 from fastapi import APIRouter
 from fastapi import Header
 from fastapi import HTTPException
+from jose import jwt
 from orso.logging import get_logger
 
 from app.keys import public_jwk_for_date
