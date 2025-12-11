@@ -57,4 +57,5 @@ def get_current_user(authorization: Optional[str] = Header(None)):
         raise
     except Exception as e:
         logger.warning(f"Me endpoint failed: token validation error - {str(e)}")
+        print("Exception in /me endpoint:", str(e))
         raise HTTPException(status_code=401, detail="authentication failed")
