@@ -58,8 +58,7 @@ def authorize(
     redirect_uris = rec.get("redirect_uris", []) or []
     if redirect_uri not in redirect_uris:
         logger.warning(
-            "Authorize failed: redirect_uri not allowed",
-            extra={"client_id": client_id, "redirect_uri": redirect_uri},
+            f"Authorize failed: redirect_uri not allowed. {redirect_uri}, client record: {client_id}"
         )
         raise HTTPException(status_code=400, detail="invalid redirect_uri")
 
@@ -136,7 +135,7 @@ def oauth_token(
         data = doc.to_dict()
         if data.get("revoked"):
             logger.warning(
-                "OAuth token failed: refresh token revoked", extra={"client_id": client_id}
+                f"OAuth token failed: refresh token revoked - {refresh_token}, client_id: {client_id}"
             )
             raise HTTPException(status_code=401, detail="authentication failed")
         # Determine client id from refresh token and load client record
@@ -144,15 +143,13 @@ def oauth_token(
         rec = _get_client_record(client_id_from_token)
         if not rec:
             logger.warning(
-                "OAuth token failed: client for refresh token not found",
-                extra={"client_id": client_id_from_token},
+                f"OAuth token failed: client for refresh token not found - {client_id_from_token}"
             )
             raise HTTPException(status_code=401, detail="authentication failed")
         # If client_id provided, validate it matches the refresh token's client
         if client_id and client_id != client_id_from_token:
             logger.warning(
-                "OAuth token failed: provided client_id does not match refresh token",
-                extra={"client_id": client_id, "token_client": client_id_from_token},
+                f"OAuth token failed: provided client_id does not match refresh token - {client_id}, {client_id_from_token}"
             )
             raise HTTPException(status_code=401, detail="authentication failed")
         # If client_secret provided, verify
@@ -164,14 +161,13 @@ def oauth_token(
                 secret_hash, client_secret, salt=salt
             ):
                 logger.warning(
-                    "OAuth token failed: invalid secret", extra={"client_id": client_id_from_token}
+                    f"OAuth token failed: invalid secret - {client_id_from_token}"
                 )
                 raise HTTPException(status_code=401, detail="authentication failed")
         status = rec.get("status", "active")
         if status != "active":
             logger.warning(
-                "OAuth token failed: client not active",
-                extra={"client_id": client_id_from_token, "status": status},
+                f"OAuth token failed: client not active - {client_id_from_token}, {status}"
             )
             raise HTTPException(status_code=401, detail="authentication failed")
         expires = data.get("expires_at")
@@ -179,7 +175,7 @@ def oauth_token(
         try:
             if expires and expires.timestamp() < now_ts:
                 logger.warning(
-                    "OAuth token failed: refresh token expired", extra={"client_id": client_id}
+                    f"OAuth token failed: refresh token expired - {refresh_token}, client_id: {client_id}"
                 )
                 raise HTTPException(status_code=401, detail="authentication failed")
         except Exception:
@@ -341,7 +337,7 @@ def introspect(token: str = Form(...), _token_type_hint: Optional[str] = Form(No
         try:
             validate_kid(kid)
         except HTTPException:
-            logger.warning("Introspect failed: invalid KID format", extra={"kid": kid})
+            logger.warning(f"Introspect failed: invalid KID format - {kid}")
             return {"active": False}
 
         pub_pem = public_jwk_for_date(kid)
@@ -423,7 +419,7 @@ def userinfo(authorization: Optional[str] = Header(None)):
     except HTTPException:
         raise
     except Exception as e:
-        logger.warning("Userinfo failed: token validation error", extra={"error": str(e)})
+        logger.warning(f"Userinfo failed: token validation error - {str(e)}")
         raise HTTPException(status_code=401, detail="authentication failed")
 
 

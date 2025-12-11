@@ -26,7 +26,7 @@ def _init_rate_limit_redis_client() -> Optional[aioredis.Redis]:
         return aioredis.from_url(url, encoding="utf-8", decode_responses=True)
     except (aioredis.RedisError, ValueError) as exc:
         logger.warning(
-            "Unable to connect to Valkey; rate limiting disabled", extra={"error": str(exc)}
+            f"Unable to connect to Valkey; rate limiting disabled - {exc}",
         )
         return None
 
@@ -70,8 +70,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return count <= max_requests
         except aioredis.RedisError as exc:  # pragma: no cover - fallback path
             logger.warning(
-                "Valkey unavailable during request; failing open",
-                extra={"error": str(exc)},
+                f"Valkey unavailable during request; failing open for IP {ip} on path {path} - {exc}",
             )
             return True
 
@@ -88,10 +87,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         allowed = await self._check_rate_limit(client_ip, request.url.path)
         if not allowed:
             logger.warning(
-                "Rate limit exceeded for IP %s on path %s (%s)",
-                client_ip,
-                request.url.path,
-                request.method,
+                f"Rate limit exceeded for IP {client_ip} on path {request.url.path} ({request.method})",
             )
             raise HTTPException(
                 status_code=429,

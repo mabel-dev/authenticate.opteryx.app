@@ -53,8 +53,7 @@ def token_endpoint(
     status = rec.get("status", "active")
     if status != "active":
         logger.warning(
-            "Authentication failed: client not active",
-            extra={"client_id": client_id, "status": status},
+            f"Authentication failed: client not active - {client_id}, {status}",
         )
         raise HTTPException(status_code=401, detail="authentication failed")
 

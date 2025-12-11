@@ -31,7 +31,7 @@ def get_current_user(authorization: Optional[str] = Header(None)):
         raise HTTPException(status_code=401, detail="authentication required")
     
     if not authorization.lower().startswith("bearer "):
-        logger.warning("Me endpoint failed: not a bearer token", extra={"auth_header": authorization[:20]})
+        logger.warning(f"Me endpoint failed: not a bearer token - {authorization[:20]}")
         raise HTTPException(status_code=401, detail="authentication required")
     
     token = authorization.split(" ", 1)[1]
@@ -52,7 +52,7 @@ def get_current_user(authorization: Optional[str] = Header(None)):
             validate_kid(kid)
             logger.debug(f"KID validation passed: {kid}")
         except Exception as e:
-            logger.warning("Me endpoint failed: invalid kid format", extra={"kid": kid, "error": str(e)})
+            logger.warning(f"Me endpoint failed: invalid kid format - {kid}, error: {str(e)}")
             raise HTTPException(status_code=401, detail="invalid token")
         
         # Get the public key for verification
@@ -73,9 +73,9 @@ def get_current_user(authorization: Optional[str] = Header(None)):
             algorithms=["RS256"],
             audience=audience,
         )
-        
-        logger.info("Me endpoint successful", extra={"sub": claims.get("sub")})
-        
+
+        logger.info(f"Me endpoint successful - {claims.get('sub')}")
+
         # Return user information
         return {
             "sub": claims.get("sub"),
@@ -88,11 +88,11 @@ def get_current_user(authorization: Optional[str] = Header(None)):
     except HTTPException:
         raise
     except jwt.ExpiredSignatureError as e:
-        logger.warning("Me endpoint failed: token expired", extra={"error": str(e)})
+        logger.warning(f"Me endpoint failed: token expired - {str(e)}")
         raise HTTPException(status_code=401, detail="token expired")
     except jwt.JWTError as e:
-        logger.warning("Me endpoint failed: JWT error", extra={"error": str(e), "error_type": type(e).__name__})
+        logger.warning(f"Me endpoint failed: JWT error - {str(e)}, error_type: {type(e).__name__}")
         raise HTTPException(status_code=401, detail="invalid token")
     except Exception as e:
-        logger.error("Me endpoint failed: unexpected error", extra={"error": str(e), "error_type": type(e).__name__})
+        logger.error(f"Me endpoint failed: unexpected error - {str(e)}, error_type: {type(e).__name__}")
         raise HTTPException(status_code=500, detail="internal server error")
