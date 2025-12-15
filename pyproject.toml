@@ -20,7 +20,7 @@ dependencies = [
     "orjson==3.11.4",
     "orso==0.0.226",
     "redis==7.1.0",
-    "opteryx==0.26.1"
+    "opteryx==0.26.*"
 ]
 
 [tool.isort]

@@ -53,38 +53,38 @@ def main():
     # Decide what kids to migrate
     local_kids = find_local_kids()
     if not local_kids:
-        logger.info("No local rotated keys found under %s", ROTATED)
+        logger.info(f"No local rotated keys found under {ROTATED}")
         return 0
 
-    logger.info("Found %d local rotated kids to inspect", len(local_kids))
+    logger.info(f"Found {len(local_kids)} local rotated kids to inspect")
     for kid in local_kids:
         try:
-            logger.info("Checking kid=%s", kid)
+            logger.info(f"Checking kid={kid}")
             existing = _secret_store.load_key(kid)
             if existing:
-                logger.info("Kid %s already exists in secret store; skipping", kid)
+                logger.info(f"Kid {kid} already exists in secret store; skipping")
                 continue
             # Read local files
             priv_path = ROTATED / f"{kid}_private.pem"
             pub_path = ROTATED / f"{kid}_public.pem"
             if not priv_path.exists() or not pub_path.exists():
-                logger.warning("Local key files for %s missing; skipping", kid)
+                logger.warning(f"Local key files for {kid} missing; skipping")
                 continue
             priv = priv_path.read_text()
             pub = pub_path.read_text()
-            logger.info("Migrating kid=%s to secret store (dry-run=%s)", kid, args.dry_run)
+            logger.info(f"Migrating kid={kid} to secret store (dry-run={args.dry_run})")
             if not args.dry_run:
                 _secret_store.store_key(kid, priv, pub)
-                logger.info("Kid %s migrated", kid)
+                logger.info(f"Kid {kid} migrated")
                 if args.delete_local:
                     try:
                         priv_path.unlink()
                         pub_path.unlink()
-                        logger.info("Deleted local key files for %s", kid)
+                        logger.info(f"Deleted local key files for {kid}")
                     except Exception:
-                        logger.exception("Failed to delete local files for %s", kid)
+                        logger.exception(f"Failed to delete local files for {kid}")
         except Exception:
-            logger.exception("Failed to migrate kid=%s", kid)
+            logger.exception(f"Failed to migrate kid={kid}")
     logger.info("Migration complete")
     return 0
 
