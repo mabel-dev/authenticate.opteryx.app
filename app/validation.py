@@ -35,15 +35,12 @@ def validate_client_id(client_id: str) -> None:
     """
     if not client_id or len(client_id) > 64:
         logger.warning(
-            "Client ID validation failed: invalid length",
-            extra={"client_id_length": len(client_id) if client_id else 0},
+            f"Client ID validation failed: invalid length - {len(client_id) if client_id else 0}",
         )
         raise HTTPException(status_code=401, detail="authentication failed")
 
     if not CLIENT_ID_PATTERN.match(client_id):
-        logger.warning(
-            "Client ID validation failed: invalid format", extra={"client_id": client_id}
-        )
+        logger.warning(f"Client ID validation failed: invalid format - {client_id}")
         raise HTTPException(status_code=401, detail="authentication failed")
 
 
@@ -63,7 +60,7 @@ def validate_scopes(scopes: Optional[str]) -> None:
 
     for scope in scope_list:
         if not SCOPE_PATTERN.match(scope):
-            logger.warning("Scope validation failed: invalid format", extra={"scope": scope})
+            logger.warning(f"Scope validation failed: invalid format - {scope}")
             raise HTTPException(status_code=400, detail="invalid scopes format")
 
 
@@ -80,11 +77,11 @@ def validate_worker(worker: Optional[str]) -> None:
         return
 
     if len(worker) > 253:  # Max DNS label length
-        logger.warning("Worker validation failed: too long", extra={"worker_length": len(worker)})
+        logger.warning(f"Worker validation failed: too long - {len(worker)}")
         raise HTTPException(status_code=400, detail="invalid worker name")
 
     if not WORKER_PATTERN.match(worker):
-        logger.warning("Worker validation failed: invalid format", extra={"worker": worker})
+        logger.warning(f"Worker validation failed: invalid format - {worker}")
         raise HTTPException(status_code=400, detail="invalid worker name")
 
 
@@ -102,7 +99,5 @@ def validate_kid(kid: Optional[str]) -> None:
         raise HTTPException(status_code=401, detail="authentication failed")
 
     if not KID_PATTERN.match(kid):
-        logger.warning(
-            "KID validation failed: invalid format (expected 8 digits)", extra={"kid": kid}
-        )
+        logger.warning(f"KID validation failed: invalid format (expected 8 digits) - {kid}")
         raise HTTPException(status_code=401, detail="authentication failed")

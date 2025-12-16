@@ -160,9 +160,7 @@ def oauth_token(
             if not secret_hash or not _check_client_secret_hash(
                 secret_hash, client_secret, salt=salt
             ):
-                logger.warning(
-                    f"OAuth token failed: invalid secret - {client_id_from_token}"
-                )
+                logger.warning(f"OAuth token failed: invalid secret - {client_id_from_token}")
                 raise HTTPException(status_code=401, detail="authentication failed")
         status = rec.get("status", "active")
         if status != "active":

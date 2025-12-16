@@ -40,9 +40,6 @@ def admin_register(
     validate_scopes(scopes)
     validate_worker(worker)
 
-    if not client_secret:
-        client_secret = secrets.token_urlsafe(32)
-
     # Create a per-client salt and store the Argon2 hash over salt+secret
     salt = secrets.token_urlsafe(16)
     secret_hash = _PH.hash(salt + client_secret)
@@ -80,20 +77,24 @@ def admin_register(
     )
     logger.info(f"admin_register: firestore write succeeded for {client_id}")
 
+    # Return the client_secret so the caller knows what to use for authentication
+    return {
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "status": status,
+    }
+
 
 @router.post("/reset")
 def admin_reset(
     client_id: str = Form(...),
-    new_secret: str = Form(None),
+    new_secret: str = Form(...),
     x_admin_token: Optional[str] = Header(None),
 ):
     _require_admin(x_admin_token)
 
     # Validate client_id
     validate_client_id(client_id)
-
-    if not new_secret:
-        new_secret = secrets.token_urlsafe(32)
 
     salt = secrets.token_urlsafe(16)
     if _PH is None:
@@ -113,6 +114,12 @@ def admin_reset(
         }
     )  # type: ignore
     logger.info(f"admin_reset: firestore update succeeded for {client_id}")
+
+    # Return the new secret so the caller knows what to use for authentication
+    return {
+        "client_id": client_id,
+        "client_secret": new_secret,
+    }
 
 
 @router.patch("/clients/{client_id}/status")
