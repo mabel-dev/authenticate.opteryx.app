@@ -26,8 +26,8 @@ _PH = PasswordHasher()
 @router.post("/register")
 def admin_register(
     client_id: str = Form(...),
-    client_secret: str = Form(None),
-    status: str = Form("not-activated"),
+    client_secret: str = Form(...),
+    status: str = Form("active"),
     scopes: Optional[str] = Form(None),
     redirect_uris: Optional[str] = Form(None),
     worker: Optional[str] = Form(None),
@@ -39,6 +39,21 @@ def admin_register(
     validate_client_id(client_id)
     validate_scopes(scopes)
     validate_worker(worker)
+    
+    # Validate status
+    allowed_statuses = [
+        "active",
+        "not-activated",
+        "billing-suspended",
+        "abuse-suspended",
+        "inactive-suspended",
+        "soft-deleted",
+    ]
+    if status not in allowed_statuses:
+        raise HTTPException(
+            status_code=422,
+            detail=f"invalid status '{status}'; allowed: {allowed_statuses}"
+        )
 
     # Create a per-client salt and store the Argon2 hash over salt+secret
     salt = secrets.token_urlsafe(16)

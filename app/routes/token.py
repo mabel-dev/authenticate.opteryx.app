@@ -55,7 +55,10 @@ def token_endpoint(
         logger.warning(
             f"Authentication failed: client not active - {client_id}, {status}",
         )
-        raise HTTPException(status_code=401, detail="authentication failed")
+        raise HTTPException(
+            status_code=403, 
+            detail=f"account status '{status}' does not permit authentication"
+        )
 
     secret_hash = rec.get("secret_hash")
     salt = rec.get("salt")
