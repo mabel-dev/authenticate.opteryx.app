@@ -13,6 +13,7 @@ from orso.logging import get_logger
 from app.core import _get_firestore_client
 from app.core import _require_admin
 from app.validation import validate_client_id
+from app.validation import validate_client_id_for_registration
 from app.validation import validate_scopes
 from app.validation import validate_worker
 
@@ -36,7 +37,7 @@ def admin_register(
     _require_admin(x_admin_token)
 
     # Validate inputs
-    validate_client_id(client_id)
+    validate_client_id_for_registration(client_id)
     validate_scopes(scopes)
     validate_worker(worker)
     
