@@ -62,4 +62,3 @@ async def get_user_db() -> AsyncGenerator[FirestoreUserDatabase, None]:
 
 async def get_user_manager(user_db=Depends(get_user_db)) -> AsyncGenerator[UserManager, None]:
     yield UserManager(user_db)
-

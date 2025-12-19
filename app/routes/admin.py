@@ -40,7 +40,7 @@ def admin_register(
     validate_client_id_for_registration(client_id)
     validate_scopes(scopes)
     validate_worker(worker)
-    
+
     # Validate status
     allowed_statuses = [
         "active",
@@ -52,8 +52,7 @@ def admin_register(
     ]
     if status not in allowed_statuses:
         raise HTTPException(
-            status_code=422,
-            detail=f"invalid status '{status}'; allowed: {allowed_statuses}"
+            status_code=422, detail=f"invalid status '{status}'; allowed: {allowed_statuses}"
         )
 
     # Create a per-client salt and store the Argon2 hash over salt+secret

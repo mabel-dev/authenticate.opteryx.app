@@ -3,22 +3,29 @@ from __future__ import annotations
 import os
 import secrets
 import uuid
-from datetime import timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter
+from fastapi import Depends
+from fastapi import HTTPException
+from fastapi import Request
 from fastapi.responses import RedirectResponse
 from fastapi_users import FastAPIUsers
-from fastapi_users.authentication import AuthenticationBackend, BearerTransport
+from fastapi_users.authentication import AuthenticationBackend
+from fastapi_users.authentication import BearerTransport
 from fastapi_users.exceptions import UserAlreadyExists
 from httpx_oauth.clients.google import GoogleOAuth2
 
+from app import secret_store
 from app.auth.manager import get_user_manager
-from app.auth.models import User, UserCreate, UserRead, UserUpdate
-from app.auth.refresh_tokens import create_refresh_token, exchange_refresh_token
+from app.auth.models import User
+from app.auth.models import UserCreate
+from app.auth.models import UserRead
+from app.auth.models import UserUpdate
+from app.auth.refresh_tokens import create_refresh_token
+from app.auth.refresh_tokens import exchange_refresh_token
 from app.auth.strategies import RSAJWTStrategy
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
-from app import secret_store
 
 bearer_transport = BearerTransport(tokenUrl="/auth/jwt/login")
 
@@ -94,7 +101,9 @@ async def google_callback(
         existing = await user_manager.user_db.get_by_email(email)
 
     if existing is None:
-        create = UserCreate(email=email, password=secrets.token_urlsafe(12), is_active=True, is_verified=True)
+        create = UserCreate(
+            email=email, password=secrets.token_urlsafe(12), is_active=True, is_verified=True
+        )
         create.providers = [{"provider": "google", "account_id": account_id}]
         try:
             existing = await user_manager.create(create, safe=True)
@@ -103,7 +112,9 @@ async def google_callback(
     else:
         # ensure provider linkage exists
         providers = existing.providers or []
-        if not any(p.get("provider") == "google" and p.get("account_id") == account_id for p in providers):
+        if not any(
+            p.get("provider") == "google" and p.get("account_id") == account_id for p in providers
+        ):
             providers.append({"provider": "google", "account_id": account_id})
             existing.providers = providers
             await user_manager.user_db.update(existing)
@@ -145,4 +156,3 @@ async def refresh_token(refresh_token: str, user_manager=Depends(get_user_manage
         "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
         "refresh_token": refresh_token,
     }
-

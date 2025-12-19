@@ -54,21 +54,17 @@ def validate_client_id_for_registration(client_id: str) -> None:
         HTTPException: 422 if validation fails with detailed format requirements
     """
     if not client_id:
-        raise HTTPException(
-            status_code=422,
-            detail="client_id is required"
-        )
-    
+        raise HTTPException(status_code=422, detail="client_id is required")
+
     if len(client_id) < 4 or len(client_id) > 32:
         raise HTTPException(
-            status_code=422,
-            detail="client_id must be at between 4 and 32 characters long"
+            status_code=422, detail="client_id must be at between 4 and 32 characters long"
         )
 
     if not CLIENT_ID_PATTERN.match(client_id):
         raise HTTPException(
             status_code=422,
-            detail="client_id must start with a letter and contain only letters, numbers, hyphens, and underscores"
+            detail="client_id must start with a letter and contain only letters, numbers, hyphens, and underscores",
         )
 
 

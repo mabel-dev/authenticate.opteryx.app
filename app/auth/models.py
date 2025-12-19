@@ -51,4 +51,3 @@ class UserRead(schemas.BaseUser[uuid.UUID]):
     status: str
     status_reason: Optional[str]
     providers: List[dict] = Field(default_factory=list)
-

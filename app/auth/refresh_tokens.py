@@ -53,4 +53,3 @@ async def exchange_refresh_token(refresh_token: str) -> Optional[dict]:
     except Exception:
         return None
     return {"user_id": uuid.UUID(data["user_id"])}
-

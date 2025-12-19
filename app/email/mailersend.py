@@ -35,7 +35,9 @@ def _send_email_sync(to_email: str, subject: str, text: str) -> None:
         "text": text,
     }
     try:
-        resp = requests.post("https://api.mailersend.com/v1/email", headers=headers, json=payload, timeout=5)
+        resp = requests.post(
+            "https://api.mailersend.com/v1/email", headers=headers, json=payload, timeout=5
+        )
         if resp.status_code >= 300:
             logger.warning("MailerSend responded with %s: %s", resp.status_code, resp.text)
     except Exception:
@@ -51,4 +53,3 @@ async def send_verification_email(email: str, reset_token: Optional[str] = None)
         subject = "Verify your Opteryx email"
         text = "Thanks for registering. You can continue logging in even before verifying."
     await asyncio.to_thread(_send_email_sync, email, subject, text)
-

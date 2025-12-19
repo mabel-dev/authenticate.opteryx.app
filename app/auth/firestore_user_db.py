@@ -11,7 +11,7 @@ from typing import Any
 from typing import Dict
 from typing import Optional
 
-from fastapi_users_db_base import BaseUserDatabase
+from fastapi_users.db.base import BaseUserDatabase
 
 from app.auth.models import User
 from app.core import _get_firestore_client
@@ -74,4 +74,3 @@ class FirestoreUserDatabase(BaseUserDatabase[User]):
 
     async def delete(self, user: User) -> None:
         self._doc_ref(user.id).delete()
-

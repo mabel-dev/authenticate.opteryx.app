@@ -58,4 +58,3 @@ class RSAJWTStrategy(BaseStrategy[User]):
             "status": user.status,
         }
         return jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
-
