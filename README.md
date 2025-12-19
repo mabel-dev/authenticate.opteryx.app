@@ -1,6 +1,6 @@
-# Opteryx Auth Service
+# Opteryx Authentication Service
 
-This repository contains the Opteryx Auth service. The project layout has been reorganized to be modular and easier to maintain.
+This repository contains the Opteryx Authentication service. The project layout has been reorganized to be modular and easier to maintain.
 
 Structure
 - `app/main.py` — minimal FastAPI app entrypoint (wires middleware and routers)
@@ -101,12 +101,12 @@ async function pkceChallengeFromVerifier(verifier) {
 const verifier = [...crypto.getRandomValues(new Uint8Array(64))].map(x => String.fromCharCode(x)).join('').slice(0,64);
 const challenge = await pkceChallengeFromVerifier(verifier);
 localStorage.setItem('pkce_verifier', verifier);
-window.location = `https://auth.example/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256`;
+window.location = `https://authenticate.example/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256`;
 
 // 2. At your redirect_uri: exchange code for tokens
 const code = new URLSearchParams(window.location.search).get('code');
 const verifierStored = localStorage.getItem('pkce_verifier');
-const resp = await fetch('https://auth.example/oauth/token', {
+const resp = await fetch('https://authenticate.example/oauth/token', {
 	method: 'POST',
 	credentials: 'include', // include cookies for refresh token
 	headers: {'Content-Type': 'application/x-www-form-urlencoded'},

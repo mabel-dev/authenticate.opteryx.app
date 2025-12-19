@@ -3,9 +3,9 @@ requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "opteryx-auth"
+name = "opteryx-authenticate"
 version = "0.0.0"
-description = "Opteryx Auth service"
+description = "Opteryx Authentication service"
 requires-python = '>=3.13'
 dependencies = [
     "fastapi==0.123.5",

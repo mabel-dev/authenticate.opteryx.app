@@ -4,8 +4,8 @@ options:
     - 'AR_REPOSITORY=cloud-run-source-deploy'
 steps:
   - name: 'gcr.io/cloud-builders/docker'
-    args: [ 'build', '-t', 'us-east1-docker.pkg.dev/$PROJECT_ID/$AR_REPOSITORY/opteryx-auth:$SHORT_SHA', '.' ]
+    args: [ 'build', '-t', 'us-east1-docker.pkg.dev/$PROJECT_ID/$AR_REPOSITORY/opteryx-authenticate:$SHORT_SHA', '.' ]
   - name: 'gcr.io/cloud-builders/docker'
-    args: [ 'push', 'us-east1-docker.pkg.dev/$PROJECT_ID/$AR_REPOSITORY/opteryx-auth:$SHORT_SHA' ]
+    args: [ 'push', 'us-east1-docker.pkg.dev/$PROJECT_ID/$AR_REPOSITORY/opteryx-authenticate:$SHORT_SHA' ]
 images:
-  - 'us-east1-docker.pkg.dev/$PROJECT_ID/$AR_REPOSITORY/opteryx-auth:$SHORT_SHA'
+  - 'us-east1-docker.pkg.dev/$PROJECT_ID/$AR_REPOSITORY/opteryx-authenticate:$SHORT_SHA'
