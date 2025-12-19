@@ -15,7 +15,7 @@ dependencies = [
     "fastapi-users[oauth]==12.1.2",
     "fastapi-users-db-base==0.3.0",
     "httpx-oauth==0.12.1",
-    "email-validator==2.2.0",
+    "email-validator==2.0.0",
     "requests==2.32.5",
     "python-multipart==0.0.6",
     "google-cloud-secret-manager==2.25.0",
