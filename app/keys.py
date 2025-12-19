@@ -99,6 +99,13 @@ def public_jwk_for_date(kid: str) -> Optional[dict]:
     }
 
 
+@lru_cache(maxsize=4)
+def public_pem_for_date(kid: str) -> Optional[str]:
+    """Return PEM-encoded public key for the given kid."""
+    kv = load_key_for_date(kid)
+    return kv[1] if kv else None
+
+
 def list_known_kids() -> list:
     from . import secret_store as _secret_store
 

@@ -1,0 +1,77 @@
+"""Firestore-backed user database for FastAPI Users.
+
+Stores users in the `users` collection. OAuth provider links are embedded in the
+`providers` array on the user document to satisfy BaseOAuthAccountMixin.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+from typing import Dict
+from typing import Optional
+
+from fastapi_users_db_base import BaseUserDatabase
+
+from app.auth.models import User
+from app.core import _get_firestore_client
+
+
+class FirestoreUserDatabase(BaseUserDatabase[User]):
+    def __init__(self, collection_name: str = "users") -> None:
+        self.collection_name = collection_name
+        self._db = _get_firestore_client()
+
+    # Firestore helpers -------------------------------------------------
+    def _collection(self):
+        return self._db.collection(self.collection_name)
+
+    def _doc_ref(self, user_id: uuid.UUID):
+        return self._collection().document(str(user_id))
+
+    # BaseUserDatabase implementation ----------------------------------
+    async def get(self, id: uuid.UUID) -> Optional[User]:
+        doc = self._doc_ref(id).get()
+        if not doc.exists:
+            return None
+        data = doc.to_dict() or {}
+        data["id"] = uuid.UUID(str(id))
+        return User.parse_obj(data)
+
+    async def get_by_email(self, email: str) -> Optional[User]:
+        docs = list(self._collection().where("email", "==", email.lower()).limit(1).stream())
+        if not docs:
+            return None
+        data = docs[0].to_dict() or {}
+        data["id"] = uuid.UUID(str(docs[0].id))
+        return User.parse_obj(data)
+
+    async def get_by_oauth_account(self, oauth: str, account_id: str) -> Optional[User]:
+        # providers is an array of {provider: str, account_id: str}
+        docs = list(
+            self._collection()
+            .where("providers", "array_contains", {"provider": oauth, "account_id": account_id})
+            .limit(1)
+            .stream()
+        )
+        if not docs:
+            return None
+        data = docs[0].to_dict() or {}
+        data["id"] = uuid.UUID(str(docs[0].id))
+        return User.parse_obj(data)
+
+    async def create(self, user: User) -> User:
+        # Ensure lowercase email
+        user.email = user.email.lower()
+        self._doc_ref(user.id).set(user.dict(exclude_none=True))
+        return user
+
+    async def update(self, user: User) -> User:
+        # Pydantic model -> dict
+        payload: Dict[str, Any] = user.dict(exclude_none=True)
+        self._doc_ref(user.id).set(payload, merge=True)
+        return user
+
+    async def delete(self, user: User) -> None:
+        self._doc_ref(user.id).delete()
+

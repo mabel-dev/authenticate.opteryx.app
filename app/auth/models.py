@@ -1,0 +1,54 @@
+"""User models and schemas for FastAPI Users backed by Firestore.
+
+The models mirror FastAPI Users base schemas but add Opteryx-specific fields:
+- memberships: list of membership identifiers
+- entitlements: list of entitlements/feature flags
+- status/status_reason: lifecycle state enforcement (suspended/abuse/etc.)
+- providers: linked social identities
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import List
+from typing import Optional
+
+from fastapi_users import models
+from fastapi_users import schemas
+from pydantic import Field
+
+
+class User(models.BaseUser[uuid.UUID], models.BaseOAuthAccountMixin):
+    memberships: List[str] = Field(default_factory=list)
+    entitlements: List[str] = Field(default_factory=list)
+    status: str = "active"
+    status_reason: Optional[str] = None
+    providers: List[dict] = Field(default_factory=list)
+
+
+class UserCreate(schemas.BaseUserCreate):
+    username: Optional[str] = None
+    memberships: List[str] = Field(default_factory=list)
+    entitlements: List[str] = Field(default_factory=list)
+    status: str = "active"
+    status_reason: Optional[str] = None
+    providers: List[dict] = Field(default_factory=list)
+
+
+class UserUpdate(schemas.BaseUserUpdate):
+    username: Optional[str] = None
+    memberships: Optional[List[str]] = None
+    entitlements: Optional[List[str]] = None
+    status: Optional[str] = None
+    status_reason: Optional[str] = None
+    providers: Optional[List[dict]] = None
+
+
+class UserRead(schemas.BaseUser[uuid.UUID]):
+    username: Optional[str] = None
+    memberships: List[str] = Field(default_factory=list)
+    entitlements: List[str] = Field(default_factory=list)
+    status: str
+    status_reason: Optional[str]
+    providers: List[dict] = Field(default_factory=list)
+
