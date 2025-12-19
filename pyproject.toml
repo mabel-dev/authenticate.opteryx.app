@@ -23,7 +23,8 @@ dependencies = [
     "orjson==3.11.4",
     "orso==0.0.226",
     "redis==7.1.0",
-    "opteryx==0.26.*"
+    "opteryx==0.26.*",
+    "setuptools>=67.0.0"
 ]
 
 [tool.isort]
