@@ -6,7 +6,7 @@ import datetime
 import uuid
 from typing import Optional
 
-from fastapi_users.authentication.strategy import BaseStrategy
+from fastapi_users.authentication.strategy import Strategy
 from jose import jwt
 
 from app.auth.models import User
@@ -15,7 +15,7 @@ from app.keys import get_private_pem_for_date
 from app.keys import public_pem_for_date
 
 
-class RSAJWTStrategy(BaseStrategy[User]):
+class RSAJWTStrategy(Strategy):
     """Issue and validate JWTs signed with rotating RSA keys."""
 
     def __init__(self, audience: str, lifetime_seconds: int = 3600):
@@ -39,6 +39,10 @@ class RSAJWTStrategy(BaseStrategy[User]):
             return user
         except Exception:
             return None
+
+    async def destroy_token(self, _token: str, _user: User) -> None:  # pragma: no cover - no-op
+        # We don't persist access tokens for revocation in this strategy; refresh tokens are managed separately
+        return None
 
     async def write_token(self, user: User) -> str:  # type: ignore[override]
         now = datetime.datetime.now(datetime.timezone.utc)

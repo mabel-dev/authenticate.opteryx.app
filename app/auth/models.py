@@ -13,12 +13,12 @@ import uuid
 from typing import List
 from typing import Optional
 
-from fastapi_users import models
+from fastapi_users.schemas import BaseUser, BaseOAuthAccountMixin
 from fastapi_users import schemas
 from pydantic import Field
 
 
-class User(models.BaseUser[uuid.UUID], models.BaseOAuthAccountMixin):
+class User(BaseUser[uuid.UUID], BaseOAuthAccountMixin):
     memberships: List[str] = Field(default_factory=list)
     entitlements: List[str] = Field(default_factory=list)
     status: str = "active"

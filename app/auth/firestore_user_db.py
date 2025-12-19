@@ -17,7 +17,7 @@ from app.auth.models import User
 from app.core import _get_firestore_client
 
 
-class FirestoreUserDatabase(BaseUserDatabase[User]):
+class FirestoreUserDatabase(BaseUserDatabase[User, uuid.UUID]):
     def __init__(self, collection_name: str = "users") -> None:
         self.collection_name = collection_name
         self._db = _get_firestore_client()
