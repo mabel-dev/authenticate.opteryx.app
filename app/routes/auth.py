@@ -29,6 +29,7 @@ from app.auth.models import UserRead
 from app.auth.models import UserUpdate
 from app.auth.refresh_tokens import exchange_refresh_token
 from app.auth.strategies import RSAJWTStrategy
+from pydantic import BaseModel
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 
 bearer_transport = BearerTransport(tokenUrl="/auth/jwt/login")
@@ -119,7 +120,37 @@ async def google_callback(
             break
     
     if not client_id:
-        raise HTTPException(status_code=403, detail="no linked client found for this identity")
+        # Create an onboarding request so the SPA can display registration options
+        onboarding_id = uuid.uuid4().hex
+        now = datetime.now(timezone.utc)
+        expires = now + timedelta(hours=24)
+        db.collection("onboarding_requests").document(onboarding_id).set(
+            {
+                "email": email,
+                "provider": "google",
+                "account_id": account_id,
+                "status": "pending",
+                "created_at": now.isoformat(),
+                "expires_at": expires.isoformat(),
+            }
+        )
+        # Redirect user to SPA onboarding page with the onboarding id in the fragment
+        html_content = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Complete Registration</title>
+            <meta charset="utf-8">
+        </head>
+        <body>
+            <p>Registration required. Redirecting to onboarding...</p>
+            <script>
+                window.location.href = 'https://opteryx.app/app/onboard/#onboard_id=' + '{onboarding_id}';
+            </script>
+        </body>
+        </html>
+        """
+        return HTMLResponse(content=html_content)
 
     base_url = str(request.base_url).rstrip("/")
     if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
@@ -164,8 +195,84 @@ async def google_callback(
     return HTMLResponse(content=html_content)
 
 
+class OnboardingCompleteRequest(BaseModel):
+    onboarding_id: str
+    action: str  # 'create_personal_client' or 'request_link'
+    display_name: Optional[str] = None
+    requested_client_id: Optional[str] = None
+
+
+@router.get("/onboarding/{onboarding_id}")
+async def get_onboarding_request(onboarding_id: str):
+    from app.core import _get_firestore_client
+    db = _get_firestore_client()
+    doc = db.collection("onboarding_requests").document(onboarding_id).get()
+    if not doc.exists:
+        raise HTTPException(status_code=404, detail="onboarding request not found")
+    data = doc.to_dict()
+    # Return only non-sensitive fields
+    return {
+        "email": data.get("email"),
+        "provider": data.get("provider"),
+        "account_id": data.get("account_id"),
+        "status": data.get("status"),
+        "created_at": data.get("created_at"),
+        "expires_at": data.get("expires_at"),
+    }
+
+
+@router.post("/onboarding/complete")
+async def complete_onboarding(body: OnboardingCompleteRequest, request: Request):
+    from app.core import _get_firestore_client, create_access_token
+    db = _get_firestore_client()
+    doc_ref = db.collection("onboarding_requests").document(body.onboarding_id)
+    doc = doc_ref.get()
+    if not doc.exists:
+        raise HTTPException(status_code=404, detail="onboarding request not found")
+    data = doc.to_dict()
+
+    if body.action == "create_personal_client":
+        # Create a personal client and attach identity
+        new_client_id = f"user-{uuid.uuid4().hex[:8]}"
+        client_doc = {
+            "status": "active",
+            "scopes": [],
+            "entitlements": [],
+            "worker": "",
+            "display_name": body.display_name or data.get("email"),
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        db.collection("auth_clients").document(new_client_id).set(client_doc)
+        # Add identity under the new client
+        identities_ref = db.collection("auth_clients").document(new_client_id).collection("identities")
+        identities_ref.document(uuid.uuid4().hex).set(
+            {"email": data.get("email"), "provider": data.get("provider"), "account_id": data.get("account_id")}
+        )
+        # Issue token for new client
+        base_url = str(request.base_url).rstrip("/")
+        if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
+            base_url = base_url.replace("http://", "https://", 1)
+        access_token, kid = create_access_token(new_client_id, base_url)
+        # Mark onboarding as completed
+        doc_ref.update({"status": "completed", "linked_client_id": new_client_id})
+        return {
+            "access_token": access_token,
+            "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
+            "client_id": new_client_id,
+            "kid": kid,
+        }
+
+    elif body.action == "request_link":
+        # Mark as requested; admins will review
+        doc_ref.update({"status": "requested", "requested_client_id": body.requested_client_id})
+        return {"ok": True}
+
+    else:
+        raise HTTPException(status_code=400, detail="unknown action")
+
+
 @router.post("/auth/refresh")
-async def refresh_token(refresh_token: str, user_manager=Depends(get_user_manager)):
+async def refresh_refresh_token(refresh_token: str, user_manager=Depends(get_user_manager)):
     token_record = await exchange_refresh_token(refresh_token)
     if token_record is None:
         raise HTTPException(status_code=401, detail="invalid refresh token")
