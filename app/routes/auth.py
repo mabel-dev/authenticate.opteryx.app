@@ -143,7 +143,8 @@ async def google_callback(
         )
         return response
 
-    # Return HTML page that stores token in localStorage and redirects
+    # Return HTML page that redirects with token in URL fragment
+    # URL fragment is not sent to server but accessible to client-side JavaScript
     html_content = f"""
     <!DOCTYPE html>
     <html>
@@ -154,12 +155,8 @@ async def google_callback(
     <body>
         <p>Authentication successful. Redirecting...</p>
         <script>
-            // Store token in localStorage
-            localStorage.setItem('opteryx_token', '{access_token}');
-            localStorage.setItem('token_expires_at', '{expires_at}');
-            
-            // Redirect to app
-            window.location.href = '/app/';
+            // Redirect to app with token in URL fragment
+            window.location.href = 'https://opteryx.app/app/migrate#token=' + '{access_token}' + '&expires_at=' + '{expires_at}';
         </script>
     </body>
     </html>
