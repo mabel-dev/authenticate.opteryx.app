@@ -156,7 +156,7 @@ async def google_callback(
         <p>Authentication successful. Redirecting...</p>
         <script>
             // Redirect to app with token in URL fragment
-            window.location.href = 'https://opteryx.app/app/migrate#token=' + '{access_token}' + '&expires_at=' + '{expires_at}';
+            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token}' + '&expires_at=' + '{expires_at}';
         </script>
     </body>
     </html>
