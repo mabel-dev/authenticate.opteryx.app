@@ -8,12 +8,13 @@ from typing import Optional
 from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
+from fastapi import Query
 from fastapi import Request
+from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
 from fastapi_users import FastAPIUsers
 from fastapi_users.authentication import AuthenticationBackend
 from fastapi_users.authentication import BearerTransport
-from fastapi_users.exceptions import UserAlreadyExists
 from httpx_oauth.clients.google import GoogleOAuth2
 
 from app import secret_store
@@ -22,7 +23,6 @@ from app.auth.models import User
 from app.auth.models import UserCreate
 from app.auth.models import UserRead
 from app.auth.models import UserUpdate
-from app.auth.refresh_tokens import create_refresh_token
 from app.auth.refresh_tokens import exchange_refresh_token
 from app.auth.strategies import RSAJWTStrategy
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
@@ -83,9 +83,11 @@ async def google_callback(
     request: Request,
     code: str,
     state: Optional[str] = None,
-    user_manager=Depends(get_user_manager),
+    set_cookie: bool = Query(False),
     client: GoogleOAuth2 = Depends(_google_client),
 ):
+    from app.core import _get_firestore_client, create_access_token
+    
     redirect_uri = str(request.url_for("google_callback"))
     if request.headers.get("X-Forwarded-Proto") == "https" and redirect_uri.startswith("http://"):
         redirect_uri = redirect_uri.replace("http://", "https://", 1)
@@ -94,46 +96,53 @@ async def google_callback(
     if not account_id or not email:
         raise HTTPException(status_code=400, detail="unable to fetch google profile")
 
-    existing = await user_manager.user_db.get_by_oauth_account("google", account_id)
-    if existing is None:
-        existing = await user_manager.user_db.get_by_email(email)
-
-    if existing is None:
-        create = UserCreate(
-            email=email, password=secrets.token_urlsafe(12), is_active=True, is_verified=True
-        )
-        create.providers = [{"provider": "google", "account_id": account_id}]
-        try:
-            existing = await user_manager.create(create, safe=True)
-        except UserAlreadyExists:
-            existing = await user_manager.user_db.get_by_email(email)
-    else:
-        # ensure provider linkage exists
-        providers = existing.providers or []
-        if not any(
-            p.get("provider") == "google" and p.get("account_id") == account_id for p in providers
-        ):
-            providers.append({"provider": "google", "account_id": account_id})
-            existing.providers = providers
-            await user_manager.user_db.update(existing)
-
-    if existing.status != "active" or not existing.is_active:
-        raise HTTPException(status_code=403, detail="user is not active")
-
-    jwt_strategy = get_jwt_strategy()
-    access_token = await jwt_strategy.write_token(existing)
-    user_refresh_token, refresh_expires = await create_refresh_token(existing.id)
+    # Look up identity in Firestore to find the client
+    db = _get_firestore_client()
+    
+    # Search for identity document across all clients
+    # Structure: /auth_clients/{client_id}/identities/{identity_id}
+    clients_ref = db.collection("auth_clients")
+    client_id = None
+    
+    for client_doc in clients_ref.stream():
+        identities_ref = client_doc.reference.collection("identities")
+        for identity_doc in identities_ref.where("email", "==", email).where("provider", "==", "google").stream():
+            identity_data = identity_doc.to_dict()
+            if identity_data.get("email") == email and identity_data.get("provider") == "google":
+                client_id = client_doc.id
+                break
+        if client_id:
+            break
+    
+    if not client_id:
+        raise HTTPException(status_code=403, detail="no linked client found for this identity")
 
     base_url = str(request.base_url).rstrip("/")
     if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
         base_url = base_url.replace("http://", "https://", 1)
 
+    # Create JWT with same claims as /token endpoint
+    access_token, kid = create_access_token(client_id, base_url)
+
+    if set_cookie:
+        response = JSONResponse({"okay": True})
+        response.set_cookie(
+            domain="opteryx.app",
+            key="opteryx_token",
+            value=access_token,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            expires=ACCESS_TOKEN_EXPIRATION_SECONDS,
+            path="/",
+        )
+        return response
+
     return {
         "access_token": access_token,
         "token_type": "bearer",
         "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
-        "refresh_token": user_refresh_token,
-        "refresh_expires_in": int(refresh_expires.total_seconds()),
+        "kid": kid,
         "issuer": base_url,
     }
 

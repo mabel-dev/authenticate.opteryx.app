@@ -111,11 +111,57 @@ def _require_admin(token: Optional[str]) -> None:
         raise HTTPException(status_code=403, detail="invalid admin token")
 
 
+def create_access_token(client_id: str, base_url: str) -> tuple[str, str]:
+    """Create a JWT access token for a client.
+    
+    Returns:
+        tuple of (token, kid)
+    """
+    from datetime import datetime, timedelta, timezone
+    from jose import jwt
+    
+    rec = _get_client_record(client_id)
+    if not rec:
+        raise HTTPException(status_code=401, detail="client not found")
+    
+    status = rec.get("status", "active")
+    if status != "active":
+        raise HTTPException(
+            status_code=403, detail=f"account status '{status}' does not permit authentication"
+        )
+    
+    now = datetime.now(timezone.utc)
+    use_date = now.date()
+    kid = __import__("app.keys", fromlist=["ensure_key_for_date"]).ensure_key_for_date(use_date)
+    
+    private_pem = __import__(
+        "app.keys", fromlist=["get_private_pem_for_date"]
+    ).get_private_pem_for_date(kid)
+    if not private_pem:
+        raise HTTPException(status_code=500, detail="signing key not available")
+    
+    exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
+    
+    payload = {
+        "sub": client_id,
+        "iss": base_url,
+        "aud": "opteryx",
+        "iat": int(now.timestamp()),
+        "exp": int(exp.timestamp()),
+        "scope": ",".join(rec.get("scopes", [])),
+        "worker": rec.get("worker", ""),
+        "entitlement": ",".join(rec.get("entitlements", [])),
+    }
+    token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
+    return token, kid
+
+
 __all__ = [
     "_check_client_secret_hash",
     "_get_client_record",
     "_get_firestore_client",
     "_detect_project",
+    "create_access_token",
     "ACCESS_TOKEN_EXPIRATION_MINUTES",
     "ACCESS_TOKEN_EXPIRATION_SECONDS",
 ]
