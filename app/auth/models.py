@@ -13,8 +13,9 @@ import uuid
 from typing import List
 from typing import Optional
 
-from fastapi_users.schemas import BaseUser, BaseOAuthAccountMixin
 from fastapi_users import schemas
+from fastapi_users.schemas import BaseOAuthAccountMixin
+from fastapi_users.schemas import BaseUser
 from pydantic import Field
 
 

@@ -93,7 +93,7 @@ def token_endpoint(
         "exp": int(exp.timestamp()),
         "scope": ",".join(rec.get("scopes", [])),
         "worker": rec.get("worker", ""),
-        "memberships": rec.get("memberships", []),
+        "entitlement": ",".join(rec.get("entitlements", [])),
     }
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
 

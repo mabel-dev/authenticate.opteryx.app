@@ -10,13 +10,15 @@ from fastapi import Depends
 from fastapi_users.exceptions import UserAlreadyExists
 from fastapi_users.manager import BaseUserManager
 from fastapi_users.password import PasswordHelper
+from passlib.context import CryptContext
 
 from app.auth.firestore_user_db import FirestoreUserDatabase
 from app.auth.models import User
 from app.email.mailersend import send_verification_email
 
 FASTAPI_USERS_SECRET = os.environ.get("FASTAPI_USERS_SECRET", "change-me")
-PASSWORD_HELPER = PasswordHelper()
+# Use Argon2 by default to avoid bcrypt 72-byte truncation issues and provide stronger hashing
+PASSWORD_HELPER = PasswordHelper(CryptContext(schemes=["argon2"], deprecated="auto"))
 
 
 class UserManager(BaseUserManager[User, uuid.UUID]):
@@ -29,6 +31,19 @@ class UserManager(BaseUserManager[User, uuid.UUID]):
             raise ValueError("password must be at least 5 characters")
 
     async def create(self, user_create, safe: bool = False, **kwargs):
+        # Truncate long passwords to bcrypt's 72-byte limit before hashing
+        password = getattr(user_create, "password", None)
+        if password:
+            pw_bytes = password.encode("utf-8")
+            if len(pw_bytes) > 72:
+                from orso.logging import get_logger
+
+                logger = get_logger()
+                logger.warning(
+                    "Registration password exceeded 72 bytes and was truncated for hashing"
+                )
+                user_create.password = pw_bytes[:72].decode("utf-8", errors="ignore")
+
         # Enforce email uniqueness manually because Firestore adapter is custom
         existing = await self.user_db.get_by_email(user_create.email)
         if existing is not None:
@@ -40,6 +55,25 @@ class UserManager(BaseUserManager[User, uuid.UUID]):
         if user and getattr(user, "status", "active") != "active":
             return None
         return user
+
+    async def hash_password(self, password: str) -> str:
+        """Hash password with a truncation to 72 bytes for bcrypt compatibility.
+
+        Bcrypt has a 72-byte input limit; passlib/bcrypt raises ValueError when
+        provided longer inputs. To avoid crashing registration/login, we
+        truncate the UTF-8 encoded password to 72 bytes before hashing.
+        """
+        # Truncate by bytes to respect bcrypt 72-byte limit
+        pw_bytes = password.encode("utf-8")
+        if len(pw_bytes) > 72:
+            # Best-effort log; do not expose full password
+            from orso.logging import get_logger
+
+            logger = get_logger()
+            logger.warning("Password exceeded 72 bytes and was truncated for hashing")
+            password = pw_bytes[:72].decode("utf-8", errors="ignore")
+        # Use fastapi-users provided password helper
+        return self.password_helper.hash(password)
 
     async def on_after_register(self, user: User, request=None):
         # Non-blocking best-effort verification email
@@ -61,4 +95,7 @@ async def get_user_db() -> AsyncGenerator[FirestoreUserDatabase, None]:
 
 
 async def get_user_manager(user_db=Depends(get_user_db)) -> AsyncGenerator[UserManager, None]:
-    yield UserManager(user_db)
+    user_manager = UserManager(user_db)
+    # Ensure the configured password helper (argon2) is used rather than fastapi-users default
+    user_manager.password_helper = PASSWORD_HELPER
+    yield user_manager

@@ -60,8 +60,22 @@ class FirestoreUserDatabase(BaseUserDatabase[User, uuid.UUID]):
         data["id"] = uuid.UUID(str(docs[0].id))
         return User.parse_obj(data)
 
-    async def create(self, user: User) -> User:
-        # Ensure lowercase email
+    async def create(self, user: User | dict) -> User:
+        # Support both dicts (fastapi-users default) and User models
+        if isinstance(user, dict):
+            payload = dict(user)  # copy
+            payload["email"] = payload.get("email", "").lower()
+            doc_id = payload.get("id") or str(uuid.uuid4())
+            payload["id"] = str(doc_id)
+            self._collection().document(str(doc_id)).set(payload)
+            # Use Pydantic v2 model validation; keep extra fields (like hashed_password) available
+            try:
+                return User.model_validate(payload)
+            except Exception:
+                # Fallback for older pydantic versions
+                return User.parse_obj(payload)
+
+        # For User model instances
         user.email = user.email.lower()
         self._doc_ref(user.id).set(user.dict(exclude_none=True))
         return user

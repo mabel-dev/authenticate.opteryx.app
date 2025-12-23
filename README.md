@@ -137,3 +137,31 @@ Secret Manager considerations
 ./scripts/migrate_rotated_keys.py --force-gcp --dry-run
 # When satisfied, run without --dry-run and optionally --delete-local to remove files
 ``` 
+
+
+## JWT
+
+### Header
+
+~~~json
+{
+  "alg": "RS256",
+  "kid": kid,
+  "typ": "JWT"
+}
+~~~
+
+kid is rotated daily
+
+## Payload
+
+{
+  "sub": username,
+  "iss": "https://authenticate.opteryx.app",
+  "aud": "opteryx",
+  "iat": timestamp,
+  "exp": timestamp,
+  "scope": scope,
+  "worker": worker,
+  "entitlements": entitlements
+}
