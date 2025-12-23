@@ -90,9 +90,7 @@ async def google_callback(
     if request.headers.get("X-Forwarded-Proto") == "https" and redirect_uri.startswith("http://"):
         redirect_uri = redirect_uri.replace("http://", "https://", 1)
     token = await client.get_access_token(code, redirect_uri=redirect_uri)
-    user_info = await client.get_id_email(token["access_token"])
-    account_id = user_info.get("id")
-    email = user_info.get("email")
+    account_id, email = await client.get_id_email(token["access_token"])
     if not account_id or not email:
         raise HTTPException(status_code=400, detail="unable to fetch google profile")
 
@@ -124,7 +122,7 @@ async def google_callback(
 
     jwt_strategy = get_jwt_strategy()
     access_token = await jwt_strategy.write_token(existing)
-    refresh_token, refresh_expires = await create_refresh_token(existing.id)
+    user_refresh_token, refresh_expires = await create_refresh_token(existing.id)
 
     base_url = str(request.base_url).rstrip("/")
     if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
@@ -134,7 +132,7 @@ async def google_callback(
         "access_token": access_token,
         "token_type": "bearer",
         "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
-        "refresh_token": refresh_token,
+        "refresh_token": user_refresh_token,
         "refresh_expires_in": int(refresh_expires.total_seconds()),
         "issuer": base_url,
     }
