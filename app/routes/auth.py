@@ -3,6 +3,9 @@ from __future__ import annotations
 import os
 import secrets
 import uuid
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
 from typing import Optional
 
 from fastapi import APIRouter
@@ -10,6 +13,7 @@ from fastapi import Depends
 from fastapi import HTTPException
 from fastapi import Query
 from fastapi import Request
+from fastapi.responses import HTMLResponse
 from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
 from fastapi_users import FastAPIUsers
@@ -122,7 +126,8 @@ async def google_callback(
         base_url = base_url.replace("http://", "https://", 1)
 
     # Create JWT with same claims as /token endpoint
-    access_token, kid = create_access_token(client_id, base_url)
+    access_token, _ = create_access_token(client_id, base_url)
+    expires_at = int((datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)).timestamp())
 
     if set_cookie:
         response = JSONResponse({"okay": True})
@@ -138,13 +143,28 @@ async def google_callback(
         )
         return response
 
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
-        "kid": kid,
-        "issuer": base_url,
-    }
+    # Return HTML page that stores token in localStorage and redirects
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Authentication Successful</title>
+        <meta charset="utf-8">
+    </head>
+    <body>
+        <p>Authentication successful. Redirecting...</p>
+        <script>
+            // Store token in localStorage
+            localStorage.setItem('opteryx_token', '{access_token}');
+            localStorage.setItem('token_expires_at', '{expires_at}');
+            
+            // Redirect to app
+            window.location.href = '/app/';
+        </script>
+    </body>
+    </html>
+    """
+    return HTMLResponse(content=html_content)
 
 
 @router.post("/auth/refresh")
