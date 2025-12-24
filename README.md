@@ -2,6 +2,20 @@
 
 This repository contains the Opteryx Authentication service. The project layout has been reorganized to be modular and easier to maintain.
 
+## Separation of Concerns
+
+This service is focused on authentication activities. Registration of new clients is handled by a separate `register.opteryx` service to maintain clear separation of concerns.
+
+This service is responsible for:
+- Validating client credentials
+- Issuing JWT access tokens
+- Managing OAuth flows
+- Password resets
+- Session management
+- Key rotation
+
+For client registration, see the `register.opteryx` service.
+
 Structure
 - `app/main.py` — minimal FastAPI app entrypoint (wires middleware and routers)
 - `app/core.py` — shared utilities (client cache, Firestore helper, hashing methods)

@@ -113,35 +113,38 @@ def _require_admin(token: Optional[str]) -> None:
 
 def create_access_token(client_id: str, base_url: str) -> tuple[str, str]:
     """Create a JWT access token for a client.
-    
+
     Returns:
         tuple of (token, kid)
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime
+    from datetime import timedelta
+    from datetime import timezone
+
     from jose import jwt
-    
+
     rec = _get_client_record(client_id)
     if not rec:
         raise HTTPException(status_code=401, detail="client not found")
-    
+
     status = rec.get("status", "active")
     if status != "active":
         raise HTTPException(
             status_code=403, detail=f"account status '{status}' does not permit authentication"
         )
-    
+
     now = datetime.now(timezone.utc)
     use_date = now.date()
     kid = __import__("app.keys", fromlist=["ensure_key_for_date"]).ensure_key_for_date(use_date)
-    
+
     private_pem = __import__(
         "app.keys", fromlist=["get_private_pem_for_date"]
     ).get_private_pem_for_date(kid)
     if not private_pem:
         raise HTTPException(status_code=500, detail="signing key not available")
-    
+
     exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
-    
+
     payload = {
         "sub": client_id,
         "iss": base_url,

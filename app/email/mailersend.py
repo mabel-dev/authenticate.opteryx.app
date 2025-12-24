@@ -51,5 +51,5 @@ async def send_verification_email(email: str, reset_token: Optional[str] = None)
         text = f"Use this token to reset your password: {reset_token}"
     else:
         subject = "Verify your Opteryx email"
-        text = "Thanks for registering. You can continue logging in even before verifying."
+        text = "Thanks for verifying your email. You can continue using Opteryx."
     await asyncio.to_thread(_send_email_sync, email, subject, text)

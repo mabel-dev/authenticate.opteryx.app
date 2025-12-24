@@ -19,7 +19,9 @@ from fastapi.responses import RedirectResponse
 from fastapi_users import FastAPIUsers
 from fastapi_users.authentication import AuthenticationBackend
 from fastapi_users.authentication import BearerTransport
+from fastapi_users.exceptions import UserAlreadyExists
 from httpx_oauth.clients.google import GoogleOAuth2
+from pydantic import BaseModel
 
 from app import secret_store
 from app.auth.manager import get_user_manager
@@ -27,10 +29,9 @@ from app.auth.models import User
 from app.auth.models import UserCreate
 from app.auth.models import UserRead
 from app.auth.models import UserUpdate
-from app.auth.refresh_tokens import exchange_refresh_token, create_refresh_token
+from app.auth.refresh_tokens import create_refresh_token
+from app.auth.refresh_tokens import exchange_refresh_token
 from app.auth.strategies import RSAJWTStrategy
-from fastapi_users.exceptions import UserAlreadyExists
-from pydantic import BaseModel
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 
 bearer_transport = BearerTransport(tokenUrl="/auth/jwt/login")
@@ -92,8 +93,9 @@ async def google_callback(
     set_cookie: bool = Query(False),
     client: GoogleOAuth2 = Depends(_google_client),
 ):
-    from app.core import _get_firestore_client, create_access_token
-    
+    from app.core import _get_firestore_client
+    from app.core import create_access_token
+
     redirect_uri = str(request.url_for("google_callback"))
     if request.headers.get("X-Forwarded-Proto") == "https" and redirect_uri.startswith("http://"):
         redirect_uri = redirect_uri.replace("http://", "https://", 1)
@@ -104,22 +106,24 @@ async def google_callback(
 
     # Look up identity in Firestore to find the client
     db = _get_firestore_client()
-    
+
     # Search for identity document across all clients
     # Structure: /auth_clients/{client_id}/identities/{identity_id}
     clients_ref = db.collection("auth_clients")
     client_id = None
-    
+
     for client_doc in clients_ref.stream():
         identities_ref = client_doc.reference.collection("identities")
-        for identity_doc in identities_ref.where("email", "==", email).where("provider", "==", "google").stream():
+        for identity_doc in (
+            identities_ref.where("email", "==", email).where("provider", "==", "google").stream()
+        ):
             identity_data = identity_doc.to_dict()
             if identity_data.get("email") == email and identity_data.get("provider") == "google":
                 client_id = client_doc.id
                 break
         if client_id:
             break
-    
+
     if not client_id:
         # Create an onboarding request so the SPA can display registration options
         onboarding_id = uuid.uuid4().hex
@@ -159,7 +163,11 @@ async def google_callback(
 
     # Create JWT with same claims as /token endpoint
     access_token, _ = create_access_token(client_id, base_url)
-    expires_at = int((datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)).timestamp())
+    expires_at = int(
+        (
+            datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
+        ).timestamp()
+    )
 
     if set_cookie:
         response = JSONResponse({"okay": True})
@@ -206,6 +214,7 @@ class OnboardingCompleteRequest(BaseModel):
 @router.get("/onboarding/{onboarding_id}")
 async def get_onboarding_request(onboarding_id: str):
     from app.core import _get_firestore_client
+
     db = _get_firestore_client()
     doc = db.collection("onboarding_requests").document(onboarding_id).get()
     if not doc.exists:
@@ -224,7 +233,9 @@ async def get_onboarding_request(onboarding_id: str):
 
 @router.post("/onboarding/complete")
 async def complete_onboarding(body: OnboardingCompleteRequest, request: Request):
-    from app.core import _get_firestore_client, create_access_token
+    from app.core import _get_firestore_client
+    from app.core import create_access_token
+
     db = _get_firestore_client()
     doc_ref = db.collection("onboarding_requests").document(body.onboarding_id)
     doc = doc_ref.get()
@@ -245,9 +256,15 @@ async def complete_onboarding(body: OnboardingCompleteRequest, request: Request)
         }
         db.collection("auth_clients").document(new_client_id).set(client_doc)
         # Add identity under the new client
-        identities_ref = db.collection("auth_clients").document(new_client_id).collection("identities")
+        identities_ref = (
+            db.collection("auth_clients").document(new_client_id).collection("identities")
+        )
         identities_ref.document(uuid.uuid4().hex).set(
-            {"email": data.get("email"), "provider": data.get("provider"), "account_id": data.get("account_id")}
+            {
+                "email": data.get("email"),
+                "provider": data.get("provider"),
+                "account_id": data.get("account_id"),
+            }
         )
         # Issue token for new client
         base_url = str(request.base_url).rstrip("/")
@@ -329,7 +346,11 @@ async def register_from_onboarding(
     doc_ref.delete()
 
     # Build redirect HTML to migrate endpoint with tokens in fragment
-    expires_epoch = int((datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)).timestamp())
+    expires_epoch = int(
+        (
+            datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
+        ).timestamp()
+    )
     html_content = f"""
     <!DOCTYPE html>
     <html>
@@ -346,6 +367,7 @@ async def register_from_onboarding(
     </html>
     """
     return HTMLResponse(content=html_content)
+
 
 @router.post("/auth/refresh")
 async def refresh_refresh_token(refresh_token: str, user_manager=Depends(get_user_manager)):
