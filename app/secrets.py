@@ -85,7 +85,8 @@ def get_microsoft_tenant() -> str:
 
 
 def get_microsoft_scope() -> str:
-    return os.environ.get("MICROSOFT_SCOPE", "openid profile email offline_access")
+    # Include 'User.Read' so that access tokens allow calling Microsoft Graph /me
+    return os.environ.get("MICROSOFT_SCOPE", "openid profile email offline_access User.Read")
 
 
 def clear_cache() -> None:

@@ -129,6 +129,96 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
     assert "migrate/#token=" in resp.text
 
 
+def test_microsoft_callback_id_token_fallback(monkeypatch):
+    import base64
+    import json
+
+    os.environ["MICROSOFT_CLIENT_ID"] = "test-client-id"
+    os.environ["MICROSOFT_CLIENT_SECRET"] = "test-secret"
+
+    def fake_get(url, timeout=2.0, headers=None):
+        # Discovery call
+        if ".well-known/openid-configuration" in url:
+            class Resp:
+                status_code = 200
+
+                def raise_for_status(self):
+                    return None
+
+                def json(self):
+                    return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+
+            return Resp()
+        raise AssertionError("unexpected requests.get URL: " + url)
+
+    # Build a fake id_token with payload containing sub and email
+    header = base64.urlsafe_b64encode(json.dumps({"alg": "none"}).encode()).decode().rstrip("=")
+    payload = base64.urlsafe_b64encode(json.dumps({"sub": "acct-3", "email": "fallback@example.com"}).encode()).decode().rstrip("=")
+    fake_id_token = f"{header}.{payload}."
+
+    def fake_post(url, data=None, timeout=5.0):
+        class Resp:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"id_token": fake_id_token}
+
+        # Validate we got the expected fields
+        assert url == "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+        assert data["code"] == "abc"
+        return Resp()
+
+    monkeypatch.setattr("requests.get", fake_get)
+    monkeypatch.setattr("requests.post", fake_post)
+
+    # Mock Firestore client to simulate an existing client with matching identity
+    class FakeIdentityDoc:
+        def __init__(self, data):
+            self._data = data
+
+        def to_dict(self):
+            return self._data
+
+    class FakeIdentitiesCollection:
+        def __init__(self, items):
+            self._items = items
+
+        def where(self, *_args, **_kwargs):
+            return self
+
+        def stream(self):
+            return iter(self._items)
+
+    class FakeClientDoc:
+        def __init__(self, cid):
+            self.id = cid
+            self.reference = self
+
+        def collection(self, _name):
+            # return identities collection with one identity matching the email
+            return FakeIdentitiesCollection([FakeIdentityDoc({"email": "fallback@example.com", "provider": "microsoft", "account_id": "acct-3"})])
+
+    class FakeClientsCollection:
+        def stream(self):
+            return iter([FakeClientDoc("client-fallback")])
+
+    class FakeDB:
+        def collection(self, name):
+            if name == "auth_clients":
+                return FakeClientsCollection()
+            raise AssertionError("unexpected collection: " + name)
+
+    monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDB())
+    monkeypatch.setattr("app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid"))
+
+    resp = client.get("/auth/microsoft/callback?code=abc")
+    assert resp.status_code == 200
+    assert "migrate/#token=" in resp.text
+
+
 def test_microsoft_endpoints_use_secret_store(monkeypatch):
     # Clear cached values and remove env vars so we exercise secret store fallback
     from app import secrets as _secrets

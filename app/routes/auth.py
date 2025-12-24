@@ -526,21 +526,64 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
     if not access_token and not id_token:
         raise HTTPException(status_code=502, detail="Token response missing access_token")
 
-    # Fetch profile from Microsoft Graph using access token
+    # Fetch profile from Microsoft Graph using access token if available. If the
+    # Graph call fails or access_token is not present, fall back to decoding the
+    # `id_token` to extract basic claims (email/sub) when possible.
     profile = None
-    try:
-        headers = {"Authorization": f"Bearer {access_token}"} if access_token else {}
-        profile_r = requests.get("https://graph.microsoft.com/v1.0/me", headers=headers, timeout=5.0)
-        profile_r.raise_for_status()
-        profile = profile_r.json()
-    except requests.RequestException as exc:  # pragma: no cover - network error
-        logger.error(f"Failed to fetch Microsoft profile: {exc}")
-        raise HTTPException(status_code=502, detail="Failed to fetch Microsoft profile")
+    if access_token:
+        try:
+            headers = {"Authorization": f"Bearer {access_token}"}
+            profile_r = requests.get("https://graph.microsoft.com/v1.0/me", headers=headers, timeout=5.0)
+            # If non-200, log body for debugging and fall through to id_token fallback
+            if profile_r.status_code != 200:
+                body = None
+                try:
+                    body = profile_r.json()
+                except Exception:
+                    body = profile_r.text
+                # Log any Azure error details if present (log-only)
+                err = None
+                err_desc = None
+                if isinstance(body, dict):
+                    err = body.get("error")
+                    if isinstance(err, dict):
+                        err_desc = err.get("message") or err.get("error_description")
+                        err = err.get("code") or err.get("error")
+                if err or err_desc:
+                    logger.error("Graph profile fetch failed: status=%s, error=%s, error_description=%s", profile_r.status_code, err, err_desc)
+                else:
+                    logger.error("Graph profile fetch failed: status=%s, body=%s", profile_r.status_code, body)
+            else:
+                profile = profile_r.json()
+        except requests.RequestException as exc:  # pragma: no cover - network error
+            logger.error("Failed to fetch Microsoft profile: %s", exc)
 
-    # Extract account id and email
-    account_id = profile.get("id")
-    # email might be in 'mail' or 'userPrincipalName'
-    email = profile.get("mail") or profile.get("userPrincipalName")
+    # If we couldn't fetch a profile, try to decode id_token (unverified) as a fallback
+    account_id = None
+    email = None
+    if not profile and id_token:
+        try:
+            import base64
+            import json
+
+            parts = id_token.split(".")
+            if len(parts) >= 2:
+                payload = parts[1]
+                # Add padding if necessary
+                rem = len(payload) % 4
+                if rem:
+                    payload += "=" * (4 - rem)
+                claims = json.loads(base64.urlsafe_b64decode(payload.encode()))
+                account_id = claims.get("sub")
+                email = claims.get("email") or claims.get("preferred_username") or claims.get("upn")
+                logger.info("Using id_token claims as fallback for Microsoft profile (sub=%s, email=%s)", account_id, email)
+        except Exception as exc:
+            logger.error("Failed to decode id_token for profile fallback: %s", exc)
+
+    # If profile was fetched, prefer it
+    if profile:
+        account_id = profile.get("id")
+        email = profile.get("mail") or profile.get("userPrincipalName")
 
     if not account_id or not email:
         raise HTTPException(status_code=400, detail="unable to fetch microsoft profile")
