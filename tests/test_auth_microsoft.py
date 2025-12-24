@@ -11,6 +11,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from fastapi.testclient import TestClient
+import requests
 
 from app.main import app
 
@@ -36,17 +37,32 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
     os.environ["MICROSOFT_REDIRECT_URI"] = "https://authenticate.opteryx.app/auth/microsoft/callback"
 
     # Mock discovery to return a token_endpoint
-    def fake_get(url, timeout=2.0):
-        class Resp:
-            status_code = 200
+    def fake_get(url, timeout=2.0, headers=None):
+        # Discovery call
+        if ".well-known/openid-configuration" in url:
+            class Resp:
+                status_code = 200
 
-            def raise_for_status(self):
-                return None
+                def raise_for_status(self):
+                    return None
 
-            def json(self):
-                return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+                def json(self):
+                    return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
 
-        return Resp()
+            return Resp()
+        # Profile fetch
+        if "graph.microsoft.com/v1.0/me" in url:
+            class Resp:
+                status_code = 200
+
+                def raise_for_status(self):
+                    return None
+
+                def json(self):
+                    return {"id": "acct-1", "mail": "user@example.com", "userPrincipalName": "user@example.com"}
+
+            return Resp()
+        raise AssertionError("unexpected requests.get URL: " + url)
 
     # Mock token exchange
     def fake_post(url, data=None, timeout=5.0):
@@ -67,12 +83,50 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
     monkeypatch.setattr("requests.get", fake_get)
     monkeypatch.setattr("requests.post", fake_post)
 
+    # Mock Firestore client to simulate an existing client with matching identity
+    class FakeIdentityDoc:
+        def __init__(self, data):
+            self._data = data
+
+        def to_dict(self):
+            return self._data
+
+    class FakeIdentitiesCollection:
+        def __init__(self, items):
+            self._items = items
+
+        def where(self, *_args, **_kwargs):
+            return self
+
+        def stream(self):
+            return iter(self._items)
+
+    class FakeClientDoc:
+        def __init__(self, id):
+            self.id = id
+            self.reference = self
+
+        def collection(self, _name):
+            # return identities collection with one identity matching the email
+            return FakeIdentitiesCollection([FakeIdentityDoc({"email": "user@example.com", "provider": "microsoft", "account_id": "acct-1"})])
+
+    class FakeClientsCollection:
+        def stream(self):
+            return iter([FakeClientDoc("client-123")])
+
+    class FakeDB:
+        def collection(self, name):
+            if name == "auth_clients":
+                return FakeClientsCollection()
+            raise AssertionError("unexpected collection: " + name)
+
+    monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDB())
+    # Monkeypatch create_access_token to avoid dependence on Firestore internals
+    monkeypatch.setattr("app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid"))
+
     resp = client.get("/auth/microsoft/callback?code=abc")
     assert resp.status_code == 200
-    data = resp.json()
-    assert data.get("access_token") == "at"
-    assert data.get("id_token") == "id"
-    assert data.get("refresh_token") == "rt"
+    assert "migrate/#token=" in resp.text
 
 
 def test_microsoft_endpoints_use_secret_store(monkeypatch):
@@ -129,6 +183,78 @@ def test_microsoft_endpoints_use_secret_store(monkeypatch):
     resp = client.get("/auth/microsoft/callback?code=xyz")
     assert resp.status_code == 200
     assert resp.json().get("access_token") == "at"
+
+
+def test_microsoft_callback_onboarding(monkeypatch):
+    os.environ["MICROSOFT_CLIENT_ID"] = "test-client-id"
+    os.environ["MICROSOFT_CLIENT_SECRET"] = "test-secret"
+    os.environ["MICROSOFT_REDIRECT_URI"] = "https://authenticate.opteryx.app/auth/microsoft/callback"
+
+    def fake_get(url, timeout=2.0, headers=None):
+        # Discovery call
+        if ".well-known/openid-configuration" in url:
+            class Resp:
+                status_code = 200
+
+                def raise_for_status(self):
+                    return None
+
+                def json(self):
+                    return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+
+            return Resp()
+        # Profile fetch
+        if "graph.microsoft.com/v1.0/me" in url:
+            class Resp:
+                status_code = 200
+
+                def raise_for_status(self):
+                    return None
+
+                def json(self):
+                    return {"id": "acct-2", "mail": "new@example.com", "userPrincipalName": "new@example.com"}
+
+            return Resp()
+        raise AssertionError("unexpected requests.get URL: " + url)
+
+    def fake_post(url, data=None, timeout=5.0):
+        class Resp:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"access_token": "at"}
+
+        return Resp()
+
+    monkeypatch.setattr("requests.get", fake_get)
+    monkeypatch.setattr("requests.post", fake_post)
+
+    # Mock Firestore with no clients
+    class FakeClientsCollectionEmpty:
+        def stream(self):
+            return iter([])
+
+    class FakeDBEmpty:
+        def collection(self, name):
+            if name == "auth_clients":
+                return FakeClientsCollectionEmpty()
+            class Dummy:
+                def document(self, _id):
+                    class DocRef:
+                        def set(self, _data):
+                            # record that set was called
+                            Dummy.called = True
+                    return DocRef()
+            return Dummy()
+
+    monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDBEmpty())
+
+    resp = client.get("/auth/microsoft/callback?code=abc")
+    assert resp.status_code == 200
+    assert "Complete Registration" in resp.text
 
 
 def test_microsoft_callback_token_exchange_failure(monkeypatch):

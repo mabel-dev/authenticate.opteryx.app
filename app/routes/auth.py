@@ -440,12 +440,16 @@ def microsoft_authorize(request: Request, redirect_uri: Optional[str] = None):
 
 
 @router.get("/auth/microsoft/callback")
-def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, request: Request = None):
+def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, request: Request = None, set_cookie: bool = Query(False)):
     """Callback to exchange authorization code for tokens.
 
-    This endpoint performs a token exchange with Microsoft's token endpoint and
-    returns the token set as JSON. In production you would probably create a
-    local session and set a cookie instead of returning tokens directly.
+    This endpoint performs a token exchange with Microsoft's token endpoint, fetches
+    the user's profile from Microsoft Graph, and mirrors the Google callback logic:
+    - If an identity matches an existing client, issue a JWT and redirect/migrate
+    - If no identity exists, create an onboarding request and redirect to onboarding
+
+    In production you would probably create a local session and set a cookie instead
+    of returning tokens directly; for parity with Google, `set_cookie` is supported.
     """
     if not code:
         raise HTTPException(status_code=400, detail="Missing code parameter")
@@ -510,9 +514,131 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
         logger.error(f"Token exchange failed: status={r.status_code}, body={body}")
         raise HTTPException(status_code=502, detail=f"Token exchange failed (status={r.status_code})")
 
-    # Return the JSON body on success
+    # Parse token response
     try:
-        return JSONResponse(r.json())
+        token_resp = r.json()
     except Exception:
         logger.error("Failed to parse Microsoft token response as JSON")
         raise HTTPException(status_code=502, detail="Token exchange failed")
+
+    access_token = token_resp.get("access_token")
+    id_token = token_resp.get("id_token")
+    if not access_token and not id_token:
+        raise HTTPException(status_code=502, detail="Token response missing access_token")
+
+    # Fetch profile from Microsoft Graph using access token
+    profile = None
+    try:
+        headers = {"Authorization": f"Bearer {access_token}"} if access_token else {}
+        profile_r = requests.get("https://graph.microsoft.com/v1.0/me", headers=headers, timeout=5.0)
+        profile_r.raise_for_status()
+        profile = profile_r.json()
+    except requests.RequestException as exc:  # pragma: no cover - network error
+        logger.error(f"Failed to fetch Microsoft profile: {exc}")
+        raise HTTPException(status_code=502, detail="Failed to fetch Microsoft profile")
+
+    # Extract account id and email
+    account_id = profile.get("id")
+    # email might be in 'mail' or 'userPrincipalName'
+    email = profile.get("mail") or profile.get("userPrincipalName")
+
+    if not account_id or not email:
+        raise HTTPException(status_code=400, detail="unable to fetch microsoft profile")
+
+    # Look up identity in Firestore to find the client
+    from app.core import _get_firestore_client, create_access_token
+
+    db = _get_firestore_client()
+
+    clients_ref = db.collection("auth_clients")
+    client_id_found = None
+
+    for client_doc in clients_ref.stream():
+        identities_ref = client_doc.reference.collection("identities")
+        for identity_doc in (
+            identities_ref.where("email", "==", email).where("provider", "==", "microsoft").stream()
+        ):
+            identity_data = identity_doc.to_dict()
+            if identity_data.get("email") == email and identity_data.get("provider") == "microsoft":
+                client_id_found = client_doc.id
+                break
+        if client_id_found:
+            break
+
+    if not client_id_found:
+        # Create an onboarding request so the SPA can display registration options
+        onboarding_id = uuid.uuid4().hex
+        now = datetime.now(timezone.utc)
+        expires = now + timedelta(hours=24)
+        db.collection("onboarding_requests").document(onboarding_id).set(
+            {
+                "email": email,
+                "provider": "microsoft",
+                "account_id": account_id,
+                "status": "pending",
+                "created_at": now.isoformat(),
+                "expires_at": expires.isoformat(),
+            }
+        )
+        # Redirect user to SPA onboarding page with the onboarding id in the fragment
+        html_content = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Complete Registration</title>
+            <meta charset="utf-8">
+        </head>
+        <body>
+            <p>Registration required. Redirecting to onboarding...</p>
+            <script>
+                window.location.href = 'https://opteryx.app/app/onboard/#onboard_id=' + '{onboarding_id}';
+            </script>
+        </body>
+        </html>
+        """
+        return HTMLResponse(content=html_content)
+
+    base_url = str(request.base_url).rstrip("/")
+    if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
+        base_url = base_url.replace("http://", "https://", 1)
+
+    # Create JWT with same claims as /token endpoint
+    access_token_local, _ = create_access_token(client_id_found, base_url)
+    expires_at = int(
+        (
+            datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
+        ).timestamp()
+    )
+
+    if set_cookie:
+        response = JSONResponse({"okay": True})
+        response.set_cookie(
+            domain="opteryx.app",
+            key="opteryx_token",
+            value=access_token_local,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            expires=ACCESS_TOKEN_EXPIRATION_SECONDS,
+            path="/",
+        )
+        return response
+
+    # Return HTML page that redirects with token in URL fragment
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Authentication Successful</title>
+        <meta charset="utf-8">
+    </head>
+    <body>
+        <p>Authentication successful. Redirecting...</p>
+        <script>
+            // Redirect to app with token in URL fragment
+            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token_local}' + '&expires_at=' + '{expires_at}';
+        </script>
+    </body>
+    </html>
+    """
+    return HTMLResponse(content=html_content)
