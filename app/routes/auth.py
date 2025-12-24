@@ -492,10 +492,27 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
 
     try:
         r = requests.post(token_endpoint, data=payload, timeout=5.0)
-        r.raise_for_status()
-        return JSONResponse(r.json())
     except requests.RequestException as exc:  # pragma: no cover - network error
         from orso.logging import get_logger
         logger = get_logger()
-        logger.error(f"Token exchange failed: {exc}")
+        logger.error(f"Token exchange request failed: {exc}")
+        raise HTTPException(status_code=502, detail="Token exchange failed")
+
+    # Check response status and log body for debugging
+    from orso.logging import get_logger
+    logger = get_logger()
+    if r.status_code != 200:
+        body = None
+        try:
+            body = r.json()
+        except Exception:
+            body = r.text
+        logger.error(f"Token exchange failed: status={r.status_code}, body={body}")
+        raise HTTPException(status_code=502, detail=f"Token exchange failed (status={r.status_code})")
+
+    # Return the JSON body on success
+    try:
+        return JSONResponse(r.json())
+    except Exception:
+        logger.error("Failed to parse Microsoft token response as JSON")
         raise HTTPException(status_code=502, detail="Token exchange failed")

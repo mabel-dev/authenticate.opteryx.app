@@ -129,3 +129,47 @@ def test_microsoft_endpoints_use_secret_store(monkeypatch):
     resp = client.get("/auth/microsoft/callback?code=xyz")
     assert resp.status_code == 200
     assert resp.json().get("access_token") == "at"
+
+
+def test_microsoft_callback_token_exchange_failure(monkeypatch):
+    os.environ["MICROSOFT_CLIENT_ID"] = "test-client-id"
+    os.environ["MICROSOFT_CLIENT_SECRET"] = "test-secret"
+    os.environ["MICROSOFT_REDIRECT_URI"] = "https://authenticate.opteryx.app/auth/microsoft/callback"
+
+    # Mock discovery to return a token_endpoint
+    def fake_get(url, timeout=2.0):
+        class Resp:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+
+        return Resp()
+
+    # Mock a failed token exchange (400 with JSON error body)
+    def fake_post(url, data=None, timeout=5.0):
+        class Resp:
+            status_code = 400
+
+            def raise_for_status(self):
+                raise requests.HTTPError("400 Client Error")
+
+            def json(self):
+                return {"error": "invalid_grant", "error_description": "Bad authorization code"}
+
+            @property
+            def text(self):
+                return json.dumps(self.json())
+
+        return Resp()
+
+    monkeypatch.setattr("requests.get", fake_get)
+    monkeypatch.setattr("requests.post", fake_post)
+
+    resp = client.get("/auth/microsoft/callback?code=bad")
+    assert resp.status_code == 502
+    # Detail includes the status code for easier debugging
+    assert "status=400" in resp.json().get("detail")
