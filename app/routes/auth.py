@@ -150,7 +150,7 @@ async def google_callback(
         <body>
             <p>Registration required. Redirecting to onboarding...</p>
             <script>
-                window.location.href = 'https://opteryx.app/app/onboard/#onboard_id=' + '{onboarding_id}';
+                window.location.href = 'https://opteryx.app/onboard/#onboard_id=' + '{onboarding_id}';
             </script>
         </body>
         </html>
@@ -570,7 +570,7 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
         <body>
             <p>Registration required. Redirecting to onboarding...</p>
             <script>
-                window.location.href = 'https://opteryx.app/app/onboard/#onboard_id=' + '{onboarding_id}';
+                window.location.href = 'https://opteryx.app/onboard/#onboard_id=' + '{onboarding_id}';
             </script>
         </body>
         </html>
