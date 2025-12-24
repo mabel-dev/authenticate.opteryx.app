@@ -385,3 +385,117 @@ async def refresh_refresh_token(refresh_token: str, user_manager=Depends(get_use
         "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
         "refresh_token": refresh_token,
     }
+
+
+# ============================================================================
+# Microsoft OAuth endpoints
+# ============================================================================
+
+import requests
+from app import secrets as microsoft_secrets
+
+
+@router.get("/auth/microsoft/authorize", status_code=307)
+def microsoft_authorize(request: Request, redirect_uri: Optional[str] = None):
+    """Redirect the user to Microsoft's OAuth2 authorize endpoint.
+
+    Query params:
+    - redirect_uri: optional override for the registered redirect URI
+
+    Environment variables required:
+    - MICROSOFT_CLIENT_ID
+    """
+    client_id = microsoft_secrets.get_microsoft_client_id()
+    if not client_id:
+        raise HTTPException(status_code=500, detail="MICROSOFT_CLIENT_ID not configured")
+
+    # Build redirect URI
+    redirect_uri = (
+        redirect_uri
+        or os.environ.get("MICROSOFT_REDIRECT_URI", "https://authenticate.opteryx.app/auth/microsoft/callback")
+    )
+
+    state = str(uuid.uuid4())
+
+    params = {
+        "client_id": client_id,
+        "response_type": "code",
+        "redirect_uri": redirect_uri,
+        "response_mode": "query",
+        "scope": microsoft_secrets.get_microsoft_scope(),
+        "state": state,
+    }
+
+    auth_url = f"https://login.microsoftonline.com/{microsoft_secrets.get_microsoft_tenant()}/oauth2/v2.0/authorize"
+
+    # Construct URL
+    from urllib.parse import urlencode
+
+    url = f"{auth_url}?{urlencode(params)}"
+
+    # Return a redirect and set state cookie (HttpOnly) so callback can validate if desired
+    response = RedirectResponse(url, status_code=307)
+    response.set_cookie("microsoft_oauth_state", state, httponly=True, secure=True)
+    return response
+
+
+@router.get("/auth/microsoft/callback")
+def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, request: Request = None):
+    """Callback to exchange authorization code for tokens.
+
+    This endpoint performs a token exchange with Microsoft's token endpoint and
+    returns the token set as JSON. In production you would probably create a
+    local session and set a cookie instead of returning tokens directly.
+    """
+    if not code:
+        raise HTTPException(status_code=400, detail="Missing code parameter")
+
+    # Basic state validation if cookie present
+    cookie_state = None
+    try:
+        cookie_state = request.cookies.get("microsoft_oauth_state")
+    except Exception:
+        pass
+    if cookie_state and state and cookie_state != state:
+        raise HTTPException(status_code=400, detail="Invalid state")
+
+    client_id = microsoft_secrets.get_microsoft_client_id()
+    client_secret = microsoft_secrets.get_microsoft_client_secret()
+    if not client_id or not client_secret:
+        raise HTTPException(status_code=500, detail="Microsoft client credentials not configured")
+
+    redirect_uri = os.environ.get("MICROSOFT_REDIRECT_URI", "https://authenticate.opteryx.app/auth/microsoft/callback")
+
+    # Discover token endpoint
+    try:
+        discovery = requests.get(
+            f"https://login.microsoftonline.com/{microsoft_secrets.get_microsoft_tenant()}/v2.0/.well-known/openid-configuration",
+            timeout=2.0,
+        )
+        discovery.raise_for_status()
+        token_endpoint = discovery.json().get("token_endpoint")
+    except requests.RequestException as exc:  # pragma: no cover - network error
+        from orso.logging import get_logger
+        logger = get_logger()
+        logger.error(f"Failed to discover Microsoft token endpoint: {exc}")
+        raise HTTPException(status_code=502, detail="Failed to contact Microsoft")
+
+    # Exchange code for tokens
+    payload = {
+        "client_id": client_id,
+        "scope": microsoft_secrets.get_microsoft_scope(),
+        "code": code,
+        "redirect_uri": redirect_uri,
+        "grant_type": "authorization_code",
+        "client_secret": client_secret,
+    }
+
+    try:
+        r = requests.post(token_endpoint, data=payload, timeout=5.0)
+        r.raise_for_status()
+        return JSONResponse(r.json())
+    except requests.RequestException as exc:  # pragma: no cover - network error
+        from orso.logging import get_logger
+        logger = get_logger()
+        logger.error(f"Token exchange failed: {exc}")
+        raise HTTPException(status_code=502, detail="Token exchange failed")
