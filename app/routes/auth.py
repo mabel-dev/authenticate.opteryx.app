@@ -8,6 +8,7 @@ from datetime import timedelta
 from datetime import timezone
 from typing import Optional
 
+import requests
 from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import HTTPException
@@ -19,17 +20,16 @@ from fastapi.responses import RedirectResponse
 from fastapi_users import FastAPIUsers
 from fastapi_users.authentication import AuthenticationBackend
 from fastapi_users.authentication import BearerTransport
-from fastapi_users.exceptions import UserAlreadyExists
 from httpx_oauth.clients.google import GoogleOAuth2
 from pydantic import BaseModel
 
 from app import secret_store
+from app import secrets as microsoft_secrets
 from app.auth.manager import get_user_manager
 from app.auth.models import User
 from app.auth.models import UserCreate
 from app.auth.models import UserRead
 from app.auth.models import UserUpdate
-from app.auth.refresh_tokens import create_refresh_token
 from app.auth.refresh_tokens import exchange_refresh_token
 from app.auth.strategies import RSAJWTStrategy
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
@@ -289,86 +289,6 @@ async def complete_onboarding(body: OnboardingCompleteRequest, request: Request)
         raise HTTPException(status_code=400, detail="unknown action")
 
 
-class OnboardingRegisterRequest(BaseModel):
-    onboarding_id: str
-    username: str
-
-
-@router.post("/onboarding/register")
-async def register_from_onboarding(
-    body: OnboardingRegisterRequest,
-    request: Request,
-    user_manager=Depends(get_user_manager),
-):
-    from app.core import _get_firestore_client
-
-    db = _get_firestore_client()
-    doc_ref = db.collection("onboarding_requests").document(body.onboarding_id)
-    doc = doc_ref.get()
-    if not doc.exists:
-        raise HTTPException(status_code=404, detail="onboarding request not found")
-    data = doc.to_dict() or {}
-
-    # Check expiry
-    expires_at = data.get("expires_at")
-    try:
-        if expires_at:
-            exp_dt = datetime.fromisoformat(expires_at)
-            if exp_dt < datetime.now(timezone.utc):
-                raise HTTPException(status_code=400, detail="onboarding request expired")
-    except ValueError:
-        # ignore parse errors
-        pass
-
-    # Create user
-    create = UserCreate(
-        email=data.get("email"),
-        username=body.username,
-        password=secrets.token_urlsafe(12),
-        is_active=True,
-        is_verified=True,
-    )
-    create.providers = [{"provider": data.get("provider"), "account_id": data.get("account_id")}]
-    try:
-        user = await user_manager.create(create, safe=True)
-    except UserAlreadyExists as exc:
-        existing = await user_manager.user_db.get_by_email(data.get("email"))
-        if existing:
-            raise HTTPException(status_code=400, detail="user already exists") from exc
-        raise
-
-    # Issue tokens for the newly created user
-    jwt_strategy = get_jwt_strategy()
-    access_token = await jwt_strategy.write_token(user)
-    refresh_token, _ = await create_refresh_token(user.id)
-
-    # Delete onboarding request
-    doc_ref.delete()
-
-    # Build redirect HTML to migrate endpoint with tokens in fragment
-    expires_epoch = int(
-        (
-            datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
-        ).timestamp()
-    )
-    html_content = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <title>Registration Complete</title>
-        <meta charset="utf-8">
-    </head>
-    <body>
-        <p>Registration complete. Redirecting...</p>
-        <script>
-            window.location.href = 'https://opteryx.app/app/migrate#token=' + '{access_token}' + '&refresh=' + '{refresh_token}' + '&expires_at=' + '{expires_epoch}';
-        </script>
-    </body>
-    </html>
-    """
-    return HTMLResponse(content=html_content)
-
-
 @router.post("/auth/refresh")
 async def refresh_refresh_token(refresh_token: str, user_manager=Depends(get_user_manager)):
     token_record = await exchange_refresh_token(refresh_token)
@@ -390,9 +310,6 @@ async def refresh_refresh_token(refresh_token: str, user_manager=Depends(get_use
 # ============================================================================
 # Microsoft OAuth endpoints
 # ============================================================================
-
-import requests
-from app import secrets as microsoft_secrets
 
 
 @router.get("/auth/microsoft/authorize", status_code=307)
@@ -583,7 +500,32 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
     # If profile was fetched, prefer it
     if profile:
         account_id = profile.get("id")
-        email = profile.get("mail") or profile.get("userPrincipalName")
+        # Try multiple sources for email, in order of preference:
+        # 1. mail - actual email address
+        # 2. otherMails - array of additional emails
+        # 3. userPrincipalName - but unmangle if it's an external B2B user
+        email = profile.get("mail")
+        if not email:
+            other_mails = profile.get("otherMails")
+            if other_mails and isinstance(other_mails, list) and len(other_mails) > 0:
+                email = other_mails[0]
+        if not email:
+            upn = profile.get("userPrincipalName")
+            if upn:
+                # Unmangle external B2B user format: user_domain.com#EXT#@tenant.onmicrosoft.com
+                # Extract the real email by replacing _ with @ and removing the #EXT# suffix
+                if "#EXT#@" in upn or "#ext#@" in upn:
+                    # Format: justin.scott.joyce_gmail.com#EXT#@tenant.onmicrosoft.com
+                    # Extract: justin.scott.joyce_gmail.com -> justin.scott.joyce@gmail.com
+                    local_part = upn.split("#")[0]  # Get everything before #
+                    if "_" in local_part:
+                        # Replace the last _ with @
+                        parts = local_part.rsplit("_", 1)
+                        email = f"{parts[0]}@{parts[1]}"
+                    else:
+                        email = upn
+                else:
+                    email = upn
 
     if not account_id or not email:
         raise HTTPException(status_code=400, detail="unable to fetch microsoft profile")
