@@ -300,9 +300,73 @@ async def register_from_onboarding(
     request: Request,
     user_manager=Depends(get_user_manager),
 ):
-    # Registration has moved to the dedicated registration service to separate concerns.
-    # Clients should POST to: https://register.opteryx.app/v1/onboarding/register
-    raise HTTPException(status_code=410, detail="This endpoint has moved to https://register.opteryx.app/v1/onboarding/register")
+    from app.core import _get_firestore_client
+
+    db = _get_firestore_client()
+    doc_ref = db.collection("onboarding_requests").document(body.onboarding_id)
+    doc = doc_ref.get()
+    if not doc.exists:
+        raise HTTPException(status_code=404, detail="onboarding request not found")
+    data = doc.to_dict() or {}
+
+    # Check expiry
+    expires_at = data.get("expires_at")
+    try:
+        if expires_at:
+            exp_dt = datetime.fromisoformat(expires_at)
+            if exp_dt < datetime.now(timezone.utc):
+                raise HTTPException(status_code=400, detail="onboarding request expired")
+    except ValueError:
+        # ignore parse errors
+        pass
+
+    # Create user
+    create = UserCreate(
+        email=data.get("email"),
+        username=body.username,
+        password=secrets.token_urlsafe(12),
+        is_active=True,
+        is_verified=True,
+    )
+    create.providers = [{"provider": data.get("provider"), "account_id": data.get("account_id")}]
+    try:
+        user = await user_manager.create(create, safe=True)
+    except UserAlreadyExists as exc:
+        existing = await user_manager.user_db.get_by_email(data.get("email"))
+        if existing:
+            raise HTTPException(status_code=400, detail="user already exists") from exc
+        raise
+
+    # Issue tokens for the newly created user
+    jwt_strategy = get_jwt_strategy()
+    access_token = await jwt_strategy.write_token(user)
+    refresh_token, _ = await create_refresh_token(user.id)
+
+    # Delete onboarding request
+    doc_ref.delete()
+
+    # Build redirect HTML to migrate endpoint with tokens in fragment
+    expires_epoch = int(
+        (
+            datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
+        ).timestamp()
+    )
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Registration Complete</title>
+        <meta charset="utf-8">
+    </head>
+    <body>
+        <p>Registration complete. Redirecting...</p>
+        <script>
+            window.location.href = 'https://opteryx.app/app/migrate#token=' + '{access_token}' + '&refresh=' + '{refresh_token}' + '&expires_at=' + '{expires_epoch}';
+        </script>
+    </body>
+    </html>
+    """
+    return HTMLResponse(content=html_content)
 
 
 @router.post("/auth/refresh")
