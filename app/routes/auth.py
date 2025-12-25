@@ -120,11 +120,16 @@ async def google_callback(
             identity_data = identity_doc.to_dict()
             if identity_data.get("email") == email and identity_data.get("provider") == "google":
                 client_id = client_doc.id
-                # Update last authenticated timestamp for this identity
+                # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
                 try:
-                    now = datetime.now(timezone.utc)
                     try:
-                        identity_doc.reference.update({"last_authenticated_at": now.isoformat()})
+                        from google.cloud import firestore as _firestore
+                        ts = _firestore.SERVER_TIMESTAMP
+                    except Exception:
+                        # If google.cloud.firestore isn't available (tests/dev), fall back to a sentinel
+                        ts = {"__server_timestamp__": True}
+                    try:
+                        identity_doc.reference.update({"last_authenticated_at": ts})
                     except Exception:
                         # Some Firestore stubs in tests may not implement reference.update; ignore failures
                         pass
@@ -556,11 +561,15 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
             identity_data = identity_doc.to_dict()
             if identity_data.get("email") == email and identity_data.get("provider") == "microsoft":
                 client_id_found = client_doc.id
-                # Update last authenticated timestamp for this identity
+                # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
                 try:
-                    now = datetime.now(timezone.utc)
                     try:
-                        identity_doc.reference.update({"last_authenticated_at": now.isoformat()})
+                        from google.cloud import firestore as _firestore
+                        ts = _firestore.SERVER_TIMESTAMP
+                    except Exception:
+                        ts = {"__server_timestamp__": True}
+                    try:
+                        identity_doc.reference.update({"last_authenticated_at": ts})
                     except Exception:
                         # Firestore stubs in tests may not implement reference.update; ignore failures
                         pass

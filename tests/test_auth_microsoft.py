@@ -129,6 +129,18 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
                 return FakeClientsCollection()
             raise AssertionError("unexpected collection: " + name)
 
+    # Inject fake google.cloud.firestore with SERVER_TIMESTAMP sentinel to assert we wrote the sentinel
+    import types, sys
+
+    sentinel = object()
+    mod_google = types.ModuleType("google")
+    mod_cloud = types.ModuleType("google.cloud")
+    mod_firestore = types.ModuleType("google.cloud.firestore")
+    mod_firestore.SERVER_TIMESTAMP = sentinel
+    sys.modules.setdefault("google", mod_google)
+    sys.modules.setdefault("google.cloud", mod_cloud)
+    sys.modules.setdefault("google.cloud.firestore", mod_firestore)
+
     monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDB())
     # Monkeypatch create_access_token to avoid dependence on Firestore internals
     monkeypatch.setattr("app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid"))
@@ -136,8 +148,8 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
     resp = client.get("/auth/microsoft/callback?code=abc")
     assert resp.status_code == 200
     assert "migrate/#token=" in resp.text
-    # Ensure the identity record was updated with last_authenticated_at
-    assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"]
+    # Ensure the identity record was updated with last_authenticated_at sentinel
+    assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"] is sentinel
 
 
 
@@ -230,12 +242,25 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
                 return FakeClientsCollection()
             raise AssertionError("unexpected collection: " + name)
 
+    # Inject fake google.cloud.firestore with SERVER_TIMESTAMP sentinel to assert we wrote the sentinel
+    import types, sys
+
+    sentinel = object()
+    mod_google = types.ModuleType("google")
+    mod_cloud = types.ModuleType("google.cloud")
+    mod_firestore = types.ModuleType("google.cloud.firestore")
+    mod_firestore.SERVER_TIMESTAMP = sentinel
+    sys.modules.setdefault("google", mod_google)
+    sys.modules.setdefault("google.cloud", mod_cloud)
+    sys.modules.setdefault("google.cloud.firestore", mod_firestore)
+
     monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDB())
     monkeypatch.setattr("app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid"))
 
     resp = client.get("/auth/microsoft/callback?code=abc")
     assert resp.status_code == 200
     assert "migrate/#token=" in resp.text
+    assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"] is sentinel
     assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"]
 
 
