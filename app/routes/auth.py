@@ -121,19 +121,18 @@ async def google_callback(
             if identity_data.get("email") == email and identity_data.get("provider") == "google":
                 client_id = client_doc.id
                 # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
+                from google.cloud import firestore as _firestore
+                ts = _firestore.SERVER_TIMESTAMP
                 try:
+                    identity_doc.reference.update({"last_authenticated_at": ts})
+                    # Also update the root client document timestamp
                     try:
-                        from google.cloud import firestore as _firestore
-                        ts = _firestore.SERVER_TIMESTAMP
+                        client_doc.reference.update({"last_authenticated_at": ts})
                     except Exception:
-                        # If google.cloud.firestore isn't available (tests/dev), fall back to a sentinel
-                        ts = {"__server_timestamp__": True}
-                    try:
-                        identity_doc.reference.update({"last_authenticated_at": ts})
-                    except Exception:
-                        # Some Firestore stubs in tests may not implement reference.update; ignore failures
+                        # Ignore failures to write to client doc
                         pass
                 except Exception:
+                    # Ignore failures to write timestamp
                     pass
                 break
         if client_id:
@@ -562,16 +561,14 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
             if identity_data.get("email") == email and identity_data.get("provider") == "microsoft":
                 client_id_found = client_doc.id
                 # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
+                from google.cloud import firestore as _firestore
+                ts = _firestore.SERVER_TIMESTAMP
                 try:
+                    identity_doc.reference.update({"last_authenticated_at": ts})
+                    # Also update the root client document timestamp
                     try:
-                        from google.cloud import firestore as _firestore
-                        ts = _firestore.SERVER_TIMESTAMP
+                        client_doc.reference.update({"last_authenticated_at": ts})
                     except Exception:
-                        ts = {"__server_timestamp__": True}
-                    try:
-                        identity_doc.reference.update({"last_authenticated_at": ts})
-                    except Exception:
-                        # Firestore stubs in tests may not implement reference.update; ignore failures
                         pass
                 except Exception:
                     pass

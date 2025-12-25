@@ -114,14 +114,20 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
         def __init__(self, id):
             self.id = id
             self.reference = self
+            self.updated = {}
 
         def collection(self, _name):
             # return identities collection with one identity matching the email
             return FakeIdentitiesCollection([identity_instance])
 
+        def update(self, data):
+            self.updated.update(data)
+
+    client_instance = FakeClientDoc("client-123")
+
     class FakeClientsCollection:
         def stream(self):
-            return iter([FakeClientDoc("client-123")])
+            return iter([client_instance])
 
     class FakeDB:
         def collection(self, name):
@@ -150,6 +156,8 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
     assert "migrate/#token=" in resp.text
     # Ensure the identity record was updated with last_authenticated_at sentinel
     assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"] is sentinel
+    # Ensure the client root document was updated
+    assert "last_authenticated_at" in client_instance.updated and client_instance.updated["last_authenticated_at"] is sentinel
 
 
 
@@ -227,14 +235,20 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
         def __init__(self, cid):
             self.id = cid
             self.reference = self
+            self.updated = {}
 
         def collection(self, _name):
             # return identities collection with one identity matching the email
             return FakeIdentitiesCollection([identity_instance])
 
+        def update(self, data):
+            self.updated.update(data)
+
+    client_instance = FakeClientDoc("client-fallback")
+
     class FakeClientsCollection:
         def stream(self):
-            return iter([FakeClientDoc("client-fallback")])
+            return iter([client_instance])
 
     class FakeDB:
         def collection(self, name):
@@ -261,7 +275,7 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
     assert resp.status_code == 200
     assert "migrate/#token=" in resp.text
     assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"] is sentinel
-    assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"]
+    assert "last_authenticated_at" in client_instance.updated and client_instance.updated["last_authenticated_at"] is sentinel
 
 
 
