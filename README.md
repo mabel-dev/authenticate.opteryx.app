@@ -57,25 +57,122 @@ This happens because `./app` is a Python package directory that does not contain
 Build
 - The `cloudbuild/` folder contains a basic `cloudbuild.yaml`. Cloud Build will build and push the Docker image using GCR.
 
-Build and pushing to Artifact Registry
-- The `cloudbuild/` folder contains a `cloudbuild.yaml` to build and push a container to Artifact Registry.
-- The default Artifact Registry path used is `us-east1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/opteryx-auth:$SHORT_SHA`.
-- You can use `cloudbuild/build.sh` locally to build and push like:
+## API Overview
 
-```bash
-AR_REGION=us-east1 AR_REPOSITORY=cloud-run-source-deploy PROJECT_ID=your-project ./cloudbuild/build.sh
-```
+End Point            | GET | POST | PATCH | DELETE
+-------------------- | --- | ---- | ----- | ------
+`/health`            | Read Health | - | - | -
+`/jwks`              | Read JWKS | - | - | -
+`/token`             | - | Create Token | - | -
+`/keys/ensure`       | - | Ensure Key | - | -
+`/oauth/authorize`   | Read Authorization | - | - | -
+`/oauth/token`       | - | Exchange Token | - | -
+`/admin/*`           | Read Admin | Create Admin | Update Admin | Delete Admin
 
-Endpoints
-- `GET /health` — simple health check
-- `GET /jwks` — JWKS for rotated keys
-- `POST /token` — client_credentials issuance
-- `POST /keys/ensure` — ensure key for a date
-- Admin endpoints under `/admin/*`
- - `GET /oauth/authorize` — Authorization endpoint (Authorization Code + PKCE) for browser-based flows
- - `POST /oauth/token` — Token endpoint (Authorization Code exchange + refresh token) for OAuth2 flows
+---
 
- Security
+## Request Fulfillment
+
+**I want to retrieve the JWKS used to validate tokens** ✅
+
+    [GET]       /jwks
+
+**I want to obtain an access token using client credentials** 🔐
+
+    [POST]      /token
+    Content-Type: application/x-www-form-urlencoded
+
+Form body example:
+
+    grant_type=client_credentials&client_id={client_id}&client_secret={secret}&scope={scopes}
+
+---
+
+## Definitions
+
+### Create Token
+
+#### Request
+
+~~~
+[POST] https://authenticate.opteryx.app/token
+Content-Type: application/x-www-form-urlencoded
+~~~
+
+*Form Parameters*
+
+Name | Type | Optional | Notes
+---- | ---- | ---- | ----
+grant_type | string | no | 'client_credentials', 'authorization_code', 'refresh_token'
+client_id | string | no (confidential clients) | client identifier
+client_secret | string | yes (for confidential clients) | required for confidential clients using client_secret
+code_verifier | string | yes | used for PKCE (authorization_code flow)
+scope | string | yes | space-separated scopes
+
+#### Response
+
+*JSON Body*
+
+~~~json
+{
+  "access_token": "string",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "string (optional)",
+  "scope": "string"
+}
+~~~
+
+Name | Type | Optional | Notes
+---- | ---- | ---- | ----
+access_token | string | no | the issued access token
+token_type | string | no | typically 'Bearer'
+expires_in | integer | no | lifetime in seconds
+refresh_token | string | yes | refresh token when applicable
+scope | string | yes | granted scopes
+
+*Response Codes*
+
+200 - OK
+400 - Bad Request (invalid_request, invalid_grant)
+401 - Unauthorized (invalid_client)
+429 - Too Many Requests
+
+---
+
+### Get JWKS
+
+#### Request
+
+~~~
+[GET] https://authenticate.opteryx.app/jwks
+~~~
+
+#### Response
+
+*JSON Body*
+
+~~~json
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "kid": "kid",
+      "use": "sig",
+      "alg": "RS256",
+      "n": "...",
+      "e": "AQAB"
+    }
+  ]
+}
+~~~
+
+*Response Codes*
+
+200 - OK
+
+
+Security
 - Keys are stored in `app/secret_store.py` with either a filesystem fallback or GCP Secret Manager when `GCP_PROJECT` is set.
 - **Rate limiting** is enabled to prevent brute-force attacks (see `RATE_LIMITING_CORS.md`)
 - **CORS** is configurable via `CORS_ORIGINS` environment variable (see `RATE_LIMITING_CORS.md`)
