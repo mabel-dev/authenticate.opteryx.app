@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import uuid
 from typing import AsyncGenerator
+from datetime import datetime, timezone
 
 from fastapi import Depends
 from fastapi_users.exceptions import UserAlreadyExists
@@ -54,6 +55,18 @@ class UserManager(BaseUserManager[User, uuid.UUID]):
         user = await super().authenticate(credentials)
         if user and getattr(user, "status", "active") != "active":
             return None
+        # On successful password authentication, record last_authenticated_at (best-effort)
+        if user:
+            try:
+                now = datetime.now(timezone.utc).isoformat()
+                user.last_authenticated_at = now
+                try:
+                    await self.user_db.update(user)
+                except Exception:
+                    # Do not fail authentication if persisting timestamp fails
+                    pass
+            except Exception:
+                pass
         return user
 
     async def hash_password(self, password: str) -> str:

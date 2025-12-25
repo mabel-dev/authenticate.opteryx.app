@@ -87,9 +87,15 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
     class FakeIdentityDoc:
         def __init__(self, data):
             self._data = data
+            # reference.update will record updates here
+            self.reference = self
+            self.updated = {}
 
         def to_dict(self):
             return self._data
+
+        def update(self, data):
+            self.updated.update(data)
 
     class FakeIdentitiesCollection:
         def __init__(self, items):
@@ -101,6 +107,9 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
         def stream(self):
             return iter(self._items)
 
+    # create the identity instance so we can assert it was updated
+    identity_instance = FakeIdentityDoc({"email": "user@example.com", "provider": "microsoft", "account_id": "acct-1"})
+
     class FakeClientDoc:
         def __init__(self, id):
             self.id = id
@@ -108,7 +117,7 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
 
         def collection(self, _name):
             # return identities collection with one identity matching the email
-            return FakeIdentitiesCollection([FakeIdentityDoc({"email": "user@example.com", "provider": "microsoft", "account_id": "acct-1"})])
+            return FakeIdentitiesCollection([identity_instance])
 
     class FakeClientsCollection:
         def stream(self):
@@ -127,6 +136,9 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
     resp = client.get("/auth/microsoft/callback?code=abc")
     assert resp.status_code == 200
     assert "migrate/#token=" in resp.text
+    # Ensure the identity record was updated with last_authenticated_at
+    assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"]
+
 
 
 def test_microsoft_callback_id_token_fallback(monkeypatch):
@@ -178,9 +190,14 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
     class FakeIdentityDoc:
         def __init__(self, data):
             self._data = data
+            self.reference = self
+            self.updated = {}
 
         def to_dict(self):
             return self._data
+
+        def update(self, data):
+            self.updated.update(data)
 
     class FakeIdentitiesCollection:
         def __init__(self, items):
@@ -192,6 +209,8 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
         def stream(self):
             return iter(self._items)
 
+    identity_instance = FakeIdentityDoc({"email": "fallback@example.com", "provider": "microsoft", "account_id": "acct-3"})
+
     class FakeClientDoc:
         def __init__(self, cid):
             self.id = cid
@@ -199,7 +218,7 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
 
         def collection(self, _name):
             # return identities collection with one identity matching the email
-            return FakeIdentitiesCollection([FakeIdentityDoc({"email": "fallback@example.com", "provider": "microsoft", "account_id": "acct-3"})])
+            return FakeIdentitiesCollection([identity_instance])
 
     class FakeClientsCollection:
         def stream(self):
@@ -217,6 +236,8 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
     resp = client.get("/auth/microsoft/callback?code=abc")
     assert resp.status_code == 200
     assert "migrate/#token=" in resp.text
+    assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"]
+
 
 
 def test_microsoft_endpoints_use_secret_store(monkeypatch):

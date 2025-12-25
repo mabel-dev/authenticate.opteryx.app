@@ -25,6 +25,7 @@ class User(BaseUser[uuid.UUID], BaseOAuthAccountMixin):
     status: str = "active"
     status_reason: Optional[str] = None
     providers: List[dict] = Field(default_factory=list)
+    last_authenticated_at: Optional[str] = None
 
 
 class UserCreate(schemas.BaseUserCreate):
@@ -34,6 +35,7 @@ class UserCreate(schemas.BaseUserCreate):
     status: str = "active"
     status_reason: Optional[str] = None
     providers: List[dict] = Field(default_factory=list)
+    last_authenticated_at: Optional[str] = None
 
 
 class UserUpdate(schemas.BaseUserUpdate):
@@ -43,6 +45,7 @@ class UserUpdate(schemas.BaseUserUpdate):
     status: Optional[str] = None
     status_reason: Optional[str] = None
     providers: Optional[List[dict]] = None
+    last_authenticated_at: Optional[str] = None
 
 
 class UserRead(schemas.BaseUser[uuid.UUID]):
@@ -52,3 +55,4 @@ class UserRead(schemas.BaseUser[uuid.UUID]):
     status: str
     status_reason: Optional[str]
     providers: List[dict] = Field(default_factory=list)
+    last_authenticated_at: Optional[str] = None

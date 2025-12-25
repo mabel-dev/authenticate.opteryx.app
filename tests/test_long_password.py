@@ -106,3 +106,11 @@ def test_long_password_registration_and_login(monkeypatch):
     data = resp2.json()
     assert "access_token" in data
     assert "refresh_token" in data
+
+    # Ensure last_authenticated_at was recorded on the user document
+    # Find the user doc in the dummy DB
+    user_docs = list(dummy_db._collections["users"].docs.values())
+    assert len(user_docs) == 1
+    user_doc = user_docs[0]
+    ud = user_doc.to_dict()
+    assert ud.get("last_authenticated_at") is not None
