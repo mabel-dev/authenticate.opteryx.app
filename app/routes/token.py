@@ -11,6 +11,7 @@ from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import create_access_token
+from app.core import _get_firestore_client
 from app.validation import validate_client_id
 
 logger = get_logger()
@@ -68,6 +69,19 @@ def token_endpoint(
         base_url = base_url.replace("http://", "https://", 1)
 
     token, kid = create_access_token(client_id, base_url)
+
+    # Update last authenticated timestamp on the client root document using Firestore SERVER_TIMESTAMP
+    try:
+        from google.cloud import firestore as _firestore
+        ts = _firestore.SERVER_TIMESTAMP
+        db = _get_firestore_client()
+        try:
+            db.collection("auth_clients").document(client_id).update({"last_authenticated_at": ts})
+        except Exception as exc:
+            logger.debug("Failed to update last_authenticated_at for client %s: %s", client_id, exc)
+    except Exception as exc:
+        # If Firestore import fails (shouldn't in production), log but don't fail auth
+        logger.debug("Failed to set last_authenticated_at: %s", exc)
 
     if set_cookie:
         response = JSONResponse({"okay": True})
