@@ -93,6 +93,8 @@ async def google_callback(
     set_cookie: bool = Query(False),
     client: GoogleOAuth2 = Depends(_google_client),
 ):
+    from google.cloud import firestore as _firestore
+
     from app.core import _get_firestore_client
     from app.core import create_access_token
 
@@ -120,9 +122,8 @@ async def google_callback(
             identity_data = identity_doc.to_dict()
             if identity_data.get("email") == email and identity_data.get("provider") == "google":
                 client_id = client_doc.id
-                # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
-                from google.cloud import firestore as _firestore
 
+                # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
                 ts = _firestore.SERVER_TIMESTAMP
                 try:
                     identity_doc.reference.update({"last_authenticated_at": ts})
@@ -572,6 +573,8 @@ def microsoft_callback(
         raise HTTPException(status_code=400, detail="unable to fetch microsoft profile")
 
     # Look up identity in Firestore to find the client
+    from google.cloud import firestore as _firestore
+
     from app.core import _get_firestore_client
     from app.core import create_access_token
 
@@ -588,9 +591,8 @@ def microsoft_callback(
             identity_data = identity_doc.to_dict()
             if identity_data.get("email") == email and identity_data.get("provider") == "microsoft":
                 client_id_found = client_doc.id
-                # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
-                from google.cloud import firestore as _firestore
 
+                # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
                 ts = _firestore.SERVER_TIMESTAMP
                 try:
                     identity_doc.reference.update({"last_authenticated_at": ts})
