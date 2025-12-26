@@ -70,6 +70,7 @@ def _resolve(secret_name: str, env_var: str, cache_key: str) -> Optional[str]:
 
 # Public getters
 
+
 def get_microsoft_client_id() -> Optional[str]:
     return _resolve("microsoft-oauth-client-id", "MICROSOFT_CLIENT_ID", "ms_client_id")
 

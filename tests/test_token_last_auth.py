@@ -2,11 +2,7 @@
 
 import types
 import sys
-import os
-import json
-import sys
 from pathlib import Path
-import pytest
 
 # Ensure repo root on sys.path so `import app` works in local pytest runs
 ROOT = str(Path(__file__).resolve().parents[1])
@@ -21,9 +17,14 @@ client = TestClient(app)
 
 def test_token_updates_last_authenticated(monkeypatch):
     # Arrange: fake _get_client_record to return an active client
-    monkeypatch.setattr("app.routes.token._get_client_record", lambda cid: {"status": "active", "secret_hash": "hsh", "salt": None})
+    monkeypatch.setattr(
+        "app.routes.token._get_client_record",
+        lambda cid: {"status": "active", "secret_hash": "hsh", "salt": None},
+    )
     # Bypass secret check
-    monkeypatch.setattr("app.routes.token._check_client_secret_hash", lambda secret_hash, provided, salt=None: True)
+    monkeypatch.setattr(
+        "app.routes.token._check_client_secret_hash", lambda secret_hash, provided, salt=None: True
+    )
 
     # Inject fake google.cloud.firestore with SERVER_TIMESTAMP sentinel
     sentinel = object()

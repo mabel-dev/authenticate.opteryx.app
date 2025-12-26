@@ -7,7 +7,6 @@ ROOT = str(Path(__file__).resolve().parents[1])
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-import pytest
 
 from app import secrets
 
@@ -31,11 +30,14 @@ def test_secrets_fallback_to_env(monkeypatch):
 
 def test_secrets_use_secret_store_when_available(monkeypatch):
     # Simulate secret_store providing values
-    monkeypatch.setattr("app.secret_store.get_secret_value", lambda name: {
-        "microsoft-oauth-client-id": "store-cid",
-        "microsoft-oauth-client-secret": "store-secret",
-        "microsoft-oauth-tenant-id": "store-tenant",
-    }.get(name))
+    monkeypatch.setattr(
+        "app.secret_store.get_secret_value",
+        lambda name: {
+            "microsoft-oauth-client-id": "store-cid",
+            "microsoft-oauth-client-secret": "store-secret",
+            "microsoft-oauth-tenant-id": "store-tenant",
+        }.get(name),
+    )
 
     # Ensure env vars are absent
     os.environ.pop("MICROSOFT_CLIENT_ID", None)

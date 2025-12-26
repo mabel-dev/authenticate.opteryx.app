@@ -122,6 +122,7 @@ async def google_callback(
                 client_id = client_doc.id
                 # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
                 from google.cloud import firestore as _firestore
+
                 ts = _firestore.SERVER_TIMESTAMP
                 try:
                     identity_doc.reference.update({"last_authenticated_at": ts})
@@ -142,15 +143,15 @@ async def google_callback(
         # Create an onboarding request so the SPA can display registration options
         onboarding_id = uuid.uuid4().hex
         now = datetime.now(timezone.utc)
-        expires = now + timedelta(hours=24)
+        expires_at = now + timedelta(hours=6)
         db.collection("onboarding_requests").document(onboarding_id).set(
             {
                 "email": email,
                 "provider": "google",
                 "account_id": account_id,
                 "status": "pending",
-                "created_at": now.isoformat(),
-                "expires_at": expires.isoformat(),
+                "created_at": _firestore.SERVER_TIMESTAMP,
+                "expires_at": expires_at,
             }
         )
         # Redirect user to SPA onboarding page with the onboarding id in the fragment
@@ -240,8 +241,8 @@ async def get_onboarding_request(onboarding_id: str):
         "provider": data.get("provider"),
         "account_id": data.get("account_id"),
         "status": data.get("status"),
-        "created_at": data.get("created_at"),
-        "expires_at": data.get("expires_at"),
+        "created_at": data.get("created_at").isoformat(),
+        "expires_at": data.get("expires_at").isoformat(),
     }
 
 
@@ -341,9 +342,8 @@ def microsoft_authorize(request: Request, redirect_uri: Optional[str] = None):
         raise HTTPException(status_code=500, detail="MICROSOFT_CLIENT_ID not configured")
 
     # Build redirect URI
-    redirect_uri = (
-        redirect_uri
-        or os.environ.get("MICROSOFT_REDIRECT_URI", "https://authenticate.opteryx.app/auth/microsoft/callback")
+    redirect_uri = redirect_uri or os.environ.get(
+        "MICROSOFT_REDIRECT_URI", "https://authenticate.opteryx.app/auth/microsoft/callback"
     )
 
     state = str(uuid.uuid4())
@@ -371,7 +371,12 @@ def microsoft_authorize(request: Request, redirect_uri: Optional[str] = None):
 
 
 @router.get("/auth/microsoft/callback")
-def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, request: Request = None, set_cookie: bool = Query(False)):
+def microsoft_callback(
+    code: Optional[str] = None,
+    state: Optional[str] = None,
+    request: Request = None,
+    set_cookie: bool = Query(False),
+):
     """Callback to exchange authorization code for tokens.
 
     This endpoint performs a token exchange with Microsoft's token endpoint, fetches
@@ -399,7 +404,9 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
     if not client_id or not client_secret:
         raise HTTPException(status_code=500, detail="Microsoft client credentials not configured")
 
-    redirect_uri = os.environ.get("MICROSOFT_REDIRECT_URI", "https://authenticate.opteryx.app/auth/microsoft/callback")
+    redirect_uri = os.environ.get(
+        "MICROSOFT_REDIRECT_URI", "https://authenticate.opteryx.app/auth/microsoft/callback"
+    )
 
     # Discover token endpoint
     try:
@@ -411,6 +418,7 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
         token_endpoint = discovery.json().get("token_endpoint")
     except requests.RequestException as exc:  # pragma: no cover - network error
         from orso.logging import get_logger
+
         logger = get_logger()
         logger.error(f"Failed to discover Microsoft token endpoint: {exc}")
         raise HTTPException(status_code=502, detail="Failed to contact Microsoft")
@@ -429,12 +437,14 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
         r = requests.post(token_endpoint, data=payload, timeout=5.0)
     except requests.RequestException as exc:  # pragma: no cover - network error
         from orso.logging import get_logger
+
         logger = get_logger()
         logger.error(f"Token exchange request failed: {exc}")
         raise HTTPException(status_code=502, detail="Token exchange failed")
 
     # Check response status and log body for debugging
     from orso.logging import get_logger
+
     logger = get_logger()
     if r.status_code != 200:
         body = None
@@ -443,7 +453,9 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
         except Exception:
             body = r.text
         logger.error(f"Token exchange failed: status={r.status_code}, body={body}")
-        raise HTTPException(status_code=502, detail=f"Token exchange failed (status={r.status_code})")
+        raise HTTPException(
+            status_code=502, detail=f"Token exchange failed (status={r.status_code})"
+        )
 
     # Parse token response
     try:
@@ -464,7 +476,9 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
     if access_token:
         try:
             headers = {"Authorization": f"Bearer {access_token}"}
-            profile_r = requests.get("https://graph.microsoft.com/v1.0/me", headers=headers, timeout=5.0)
+            profile_r = requests.get(
+                "https://graph.microsoft.com/v1.0/me", headers=headers, timeout=5.0
+            )
             # If non-200, log body for debugging and fall through to id_token fallback
             if profile_r.status_code != 200:
                 body = None
@@ -481,9 +495,18 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
                         err_desc = err.get("message") or err.get("error_description")
                         err = err.get("code") or err.get("error")
                 if err or err_desc:
-                    logger.error("Graph profile fetch failed: status=%s, error=%s, error_description=%s", profile_r.status_code, err, err_desc)
+                    logger.error(
+                        "Graph profile fetch failed: status=%s, error=%s, error_description=%s",
+                        profile_r.status_code,
+                        err,
+                        err_desc,
+                    )
                 else:
-                    logger.error("Graph profile fetch failed: status=%s, body=%s", profile_r.status_code, body)
+                    logger.error(
+                        "Graph profile fetch failed: status=%s, body=%s",
+                        profile_r.status_code,
+                        body,
+                    )
             else:
                 profile = profile_r.json()
         except requests.RequestException as exc:  # pragma: no cover - network error
@@ -507,7 +530,11 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
                 claims = json.loads(base64.urlsafe_b64decode(payload.encode()))
                 account_id = claims.get("sub")
                 email = claims.get("email") or claims.get("preferred_username") or claims.get("upn")
-                logger.info("Using id_token claims as fallback for Microsoft profile (sub=%s, email=%s)", account_id, email)
+                logger.info(
+                    "Using id_token claims as fallback for Microsoft profile (sub=%s, email=%s)",
+                    account_id,
+                    email,
+                )
         except Exception as exc:
             logger.error("Failed to decode id_token for profile fallback: %s", exc)
 
@@ -545,7 +572,8 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
         raise HTTPException(status_code=400, detail="unable to fetch microsoft profile")
 
     # Look up identity in Firestore to find the client
-    from app.core import _get_firestore_client, create_access_token
+    from app.core import _get_firestore_client
+    from app.core import create_access_token
 
     db = _get_firestore_client()
 
@@ -562,6 +590,7 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
                 client_id_found = client_doc.id
                 # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
                 from google.cloud import firestore as _firestore
+
                 ts = _firestore.SERVER_TIMESTAMP
                 try:
                     identity_doc.reference.update({"last_authenticated_at": ts})
@@ -580,17 +609,18 @@ def microsoft_callback(code: Optional[str] = None, state: Optional[str] = None, 
         # Create an onboarding request so the SPA can display registration options
         onboarding_id = uuid.uuid4().hex
         now = datetime.now(timezone.utc)
-        expires = now + timedelta(hours=24)
+        expires_at = now + timedelta(hours=6)
         db.collection("onboarding_requests").document(onboarding_id).set(
             {
                 "email": email,
                 "provider": "microsoft",
                 "account_id": account_id,
                 "status": "pending",
-                "created_at": now.isoformat(),
-                "expires_at": expires.isoformat(),
+                "created_at": _firestore.SERVER_TIMESTAMP,
+                "expires_at": expires_at,
             }
         )
+
         # Redirect user to SPA onboarding page with the onboarding id in the fragment
         html_content = f"""
         <!DOCTYPE html>

@@ -10,8 +10,8 @@ from pydantic import BaseModel
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
-from app.core import create_access_token
 from app.core import _get_firestore_client
+from app.core import create_access_token
 from app.validation import validate_client_id
 
 logger = get_logger()
@@ -73,6 +73,7 @@ def token_endpoint(
     # Update last authenticated timestamp on the client root document using Firestore SERVER_TIMESTAMP
     try:
         from google.cloud import firestore as _firestore
+
         ts = _firestore.SERVER_TIMESTAMP
         db = _get_firestore_client()
         try:

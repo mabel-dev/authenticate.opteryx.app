@@ -20,7 +20,9 @@ client = TestClient(app)
 
 def test_microsoft_authorize_redirect():
     os.environ["MICROSOFT_CLIENT_ID"] = "test-client-id"
-    os.environ["MICROSOFT_REDIRECT_URI"] = "https://authenticate.opteryx.app/auth/microsoft/callback"
+    os.environ["MICROSOFT_REDIRECT_URI"] = (
+        "https://authenticate.opteryx.app/auth/microsoft/callback"
+    )
 
     resp = client.get("/auth/microsoft/authorize", follow_redirects=False)
     assert resp.status_code == 307 or resp.status_code == 302
@@ -34,12 +36,15 @@ def test_microsoft_authorize_redirect():
 def test_microsoft_callback_token_exchange_success(monkeypatch):
     os.environ["MICROSOFT_CLIENT_ID"] = "test-client-id"
     os.environ["MICROSOFT_CLIENT_SECRET"] = "test-secret"
-    os.environ["MICROSOFT_REDIRECT_URI"] = "https://authenticate.opteryx.app/auth/microsoft/callback"
+    os.environ["MICROSOFT_REDIRECT_URI"] = (
+        "https://authenticate.opteryx.app/auth/microsoft/callback"
+    )
 
     # Mock discovery to return a token_endpoint
     def fake_get(url, timeout=2.0, headers=None):
         # Discovery call
         if ".well-known/openid-configuration" in url:
+
             class Resp:
                 status_code = 200
 
@@ -47,11 +52,14 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
                     return None
 
                 def json(self):
-                    return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+                    return {
+                        "token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+                    }
 
             return Resp()
         # Profile fetch
         if "graph.microsoft.com/v1.0/me" in url:
+
             class Resp:
                 status_code = 200
 
@@ -59,7 +67,11 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
                     return None
 
                 def json(self):
-                    return {"id": "acct-1", "mail": "user@example.com", "userPrincipalName": "user@example.com"}
+                    return {
+                        "id": "acct-1",
+                        "mail": "user@example.com",
+                        "userPrincipalName": "user@example.com",
+                    }
 
             return Resp()
         raise AssertionError("unexpected requests.get URL: " + url)
@@ -108,7 +120,9 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
             return iter(self._items)
 
     # create the identity instance so we can assert it was updated
-    identity_instance = FakeIdentityDoc({"email": "user@example.com", "provider": "microsoft", "account_id": "acct-1"})
+    identity_instance = FakeIdentityDoc(
+        {"email": "user@example.com", "provider": "microsoft", "account_id": "acct-1"}
+    )
 
     class FakeClientDoc:
         def __init__(self, id):
@@ -136,7 +150,8 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
             raise AssertionError("unexpected collection: " + name)
 
     # Inject fake google.cloud.firestore with SERVER_TIMESTAMP sentinel to assert we wrote the sentinel
-    import types, sys
+    import types
+    import sys
 
     sentinel = object()
     mod_google = types.ModuleType("google")
@@ -149,16 +164,23 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
 
     monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDB())
     # Monkeypatch create_access_token to avoid dependence on Firestore internals
-    monkeypatch.setattr("app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid"))
+    monkeypatch.setattr(
+        "app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid")
+    )
 
     resp = client.get("/auth/microsoft/callback?code=abc")
     assert resp.status_code == 200
     assert "migrate/#token=" in resp.text
     # Ensure the identity record was updated with last_authenticated_at sentinel
-    assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"] is sentinel
+    assert (
+        "last_authenticated_at" in identity_instance.updated
+        and identity_instance.updated["last_authenticated_at"] is sentinel
+    )
     # Ensure the client root document was updated
-    assert "last_authenticated_at" in client_instance.updated and client_instance.updated["last_authenticated_at"] is sentinel
-
+    assert (
+        "last_authenticated_at" in client_instance.updated
+        and client_instance.updated["last_authenticated_at"] is sentinel
+    )
 
 
 def test_microsoft_callback_id_token_fallback(monkeypatch):
@@ -171,6 +193,7 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
     def fake_get(url, timeout=2.0, headers=None):
         # Discovery call
         if ".well-known/openid-configuration" in url:
+
             class Resp:
                 status_code = 200
 
@@ -178,14 +201,22 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
                     return None
 
                 def json(self):
-                    return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+                    return {
+                        "token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+                    }
 
             return Resp()
         raise AssertionError("unexpected requests.get URL: " + url)
 
     # Build a fake id_token with payload containing sub and email
     header = base64.urlsafe_b64encode(json.dumps({"alg": "none"}).encode()).decode().rstrip("=")
-    payload = base64.urlsafe_b64encode(json.dumps({"sub": "acct-3", "email": "fallback@example.com"}).encode()).decode().rstrip("=")
+    payload = (
+        base64.urlsafe_b64encode(
+            json.dumps({"sub": "acct-3", "email": "fallback@example.com"}).encode()
+        )
+        .decode()
+        .rstrip("=")
+    )
     fake_id_token = f"{header}.{payload}."
 
     def fake_post(url, data=None, timeout=5.0):
@@ -229,7 +260,9 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
         def stream(self):
             return iter(self._items)
 
-    identity_instance = FakeIdentityDoc({"email": "fallback@example.com", "provider": "microsoft", "account_id": "acct-3"})
+    identity_instance = FakeIdentityDoc(
+        {"email": "fallback@example.com", "provider": "microsoft", "account_id": "acct-3"}
+    )
 
     class FakeClientDoc:
         def __init__(self, cid):
@@ -257,7 +290,8 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
             raise AssertionError("unexpected collection: " + name)
 
     # Inject fake google.cloud.firestore with SERVER_TIMESTAMP sentinel to assert we wrote the sentinel
-    import types, sys
+    import types
+    import sys
 
     sentinel = object()
     mod_google = types.ModuleType("google")
@@ -269,30 +303,41 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
     sys.modules.setdefault("google.cloud.firestore", mod_firestore)
 
     monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDB())
-    monkeypatch.setattr("app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid"))
+    monkeypatch.setattr(
+        "app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid")
+    )
 
     resp = client.get("/auth/microsoft/callback?code=abc")
     assert resp.status_code == 200
     assert "migrate/#token=" in resp.text
-    assert "last_authenticated_at" in identity_instance.updated and identity_instance.updated["last_authenticated_at"] is sentinel
-    assert "last_authenticated_at" in client_instance.updated and client_instance.updated["last_authenticated_at"] is sentinel
-
+    assert (
+        "last_authenticated_at" in identity_instance.updated
+        and identity_instance.updated["last_authenticated_at"] is sentinel
+    )
+    assert (
+        "last_authenticated_at" in client_instance.updated
+        and client_instance.updated["last_authenticated_at"] is sentinel
+    )
 
 
 def test_microsoft_endpoints_use_secret_store(monkeypatch):
     # Clear cached values and remove env vars so we exercise secret store fallback
     from app import secrets as _secrets
+
     _secrets.clear_cache()
     os.environ.pop("MICROSOFT_CLIENT_ID", None)
     os.environ.pop("MICROSOFT_CLIENT_SECRET", None)
     os.environ.pop("MICROSOFT_REDIRECT_URI", None)
 
     # Secret store should be used for client id/secret
-    monkeypatch.setattr("app.secret_store.get_secret_value", lambda name: {
-        "microsoft-oauth-client-id": "store-client-id",
-        "microsoft-oauth-client-secret": "store-client-secret",
-        "microsoft-oauth-tenant-id": "common",
-    }.get(name))
+    monkeypatch.setattr(
+        "app.secret_store.get_secret_value",
+        lambda name: {
+            "microsoft-oauth-client-id": "store-client-id",
+            "microsoft-oauth-client-secret": "store-client-secret",
+            "microsoft-oauth-tenant-id": "common",
+        }.get(name),
+    )
 
     resp = client.get("/auth/microsoft/authorize", follow_redirects=False)
     assert resp.status_code in (302, 307)
@@ -308,7 +353,9 @@ def test_microsoft_endpoints_use_secret_store(monkeypatch):
                 return None
 
             def json(self):
-                return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+                return {
+                    "token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+                }
 
         return Resp()
 
@@ -338,11 +385,14 @@ def test_microsoft_endpoints_use_secret_store(monkeypatch):
 def test_microsoft_callback_onboarding(monkeypatch):
     os.environ["MICROSOFT_CLIENT_ID"] = "test-client-id"
     os.environ["MICROSOFT_CLIENT_SECRET"] = "test-secret"
-    os.environ["MICROSOFT_REDIRECT_URI"] = "https://authenticate.opteryx.app/auth/microsoft/callback"
+    os.environ["MICROSOFT_REDIRECT_URI"] = (
+        "https://authenticate.opteryx.app/auth/microsoft/callback"
+    )
 
     def fake_get(url, timeout=2.0, headers=None):
         # Discovery call
         if ".well-known/openid-configuration" in url:
+
             class Resp:
                 status_code = 200
 
@@ -350,11 +400,14 @@ def test_microsoft_callback_onboarding(monkeypatch):
                     return None
 
                 def json(self):
-                    return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+                    return {
+                        "token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+                    }
 
             return Resp()
         # Profile fetch
         if "graph.microsoft.com/v1.0/me" in url:
+
             class Resp:
                 status_code = 200
 
@@ -362,7 +415,11 @@ def test_microsoft_callback_onboarding(monkeypatch):
                     return None
 
                 def json(self):
-                    return {"id": "acct-2", "mail": "new@example.com", "userPrincipalName": "new@example.com"}
+                    return {
+                        "id": "acct-2",
+                        "mail": "new@example.com",
+                        "userPrincipalName": "new@example.com",
+                    }
 
             return Resp()
         raise AssertionError("unexpected requests.get URL: " + url)
@@ -391,13 +448,16 @@ def test_microsoft_callback_onboarding(monkeypatch):
         def collection(self, name):
             if name == "auth_clients":
                 return FakeClientsCollectionEmpty()
+
             class Dummy:
                 def document(self, _id):
                     class DocRef:
                         def set(self, _data):
                             # record that set was called
                             Dummy.called = True
+
                     return DocRef()
+
             return Dummy()
 
     monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDBEmpty())
@@ -410,7 +470,9 @@ def test_microsoft_callback_onboarding(monkeypatch):
 def test_microsoft_callback_token_exchange_failure(monkeypatch):
     os.environ["MICROSOFT_CLIENT_ID"] = "test-client-id"
     os.environ["MICROSOFT_CLIENT_SECRET"] = "test-secret"
-    os.environ["MICROSOFT_REDIRECT_URI"] = "https://authenticate.opteryx.app/auth/microsoft/callback"
+    os.environ["MICROSOFT_REDIRECT_URI"] = (
+        "https://authenticate.opteryx.app/auth/microsoft/callback"
+    )
 
     # Mock discovery to return a token_endpoint
     def fake_get(url, timeout=2.0):
@@ -421,7 +483,9 @@ def test_microsoft_callback_token_exchange_failure(monkeypatch):
                 return None
 
             def json(self):
-                return {"token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"}
+                return {
+                    "token_endpoint": "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+                }
 
         return Resp()
 

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 import uuid
+from datetime import datetime
+from datetime import timezone
 from typing import AsyncGenerator
-from datetime import datetime, timezone
 
 from fastapi import Depends
 from fastapi_users.exceptions import UserAlreadyExists
