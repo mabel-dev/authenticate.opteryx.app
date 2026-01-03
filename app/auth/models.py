@@ -13,13 +13,15 @@ import uuid
 from typing import List
 from typing import Optional
 
-from fastapi_users import schemas
-from fastapi_users.schemas import BaseOAuthAccountMixin
-from fastapi_users.schemas import BaseUser
+from pydantic import BaseModel
 from pydantic import Field
 
 
-class User(BaseUser[uuid.UUID], BaseOAuthAccountMixin):
+class User(BaseModel):
+    id: uuid.UUID
+    email: str
+    is_active: bool = True
+    hashed_password: Optional[str] = None
     memberships: List[str] = Field(default_factory=list)
     entitlements: List[str] = Field(default_factory=list)
     status: str = "active"
@@ -28,7 +30,9 @@ class User(BaseUser[uuid.UUID], BaseOAuthAccountMixin):
     last_authenticated_at: Optional[str] = None
 
 
-class UserCreate(schemas.BaseUserCreate):
+class UserCreate(BaseModel):
+    email: str
+    password: Optional[str] = None
     username: Optional[str] = None
     memberships: List[str] = Field(default_factory=list)
     entitlements: List[str] = Field(default_factory=list)
@@ -38,7 +42,9 @@ class UserCreate(schemas.BaseUserCreate):
     last_authenticated_at: Optional[str] = None
 
 
-class UserUpdate(schemas.BaseUserUpdate):
+class UserUpdate(BaseModel):
+    email: Optional[str] = None
+    password: Optional[str] = None
     username: Optional[str] = None
     memberships: Optional[List[str]] = None
     entitlements: Optional[List[str]] = None
@@ -48,7 +54,10 @@ class UserUpdate(schemas.BaseUserUpdate):
     last_authenticated_at: Optional[str] = None
 
 
-class UserRead(schemas.BaseUser[uuid.UUID]):
+class UserRead(BaseModel):
+    id: uuid.UUID
+    email: str
+    is_active: bool
     username: Optional[str] = None
     memberships: List[str] = Field(default_factory=list)
     entitlements: List[str] = Field(default_factory=list)

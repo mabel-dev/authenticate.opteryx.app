@@ -17,24 +17,15 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
-from fastapi_users import FastAPIUsers
-from fastapi_users.authentication import AuthenticationBackend
-from fastapi_users.authentication import BearerTransport
 from httpx_oauth.clients.google import GoogleOAuth2
 from pydantic import BaseModel
 
 from app import secret_store
 from app import secrets as microsoft_secrets
 from app.auth.manager import get_user_manager
-from app.auth.models import User
-from app.auth.models import UserCreate
-from app.auth.models import UserRead
-from app.auth.models import UserUpdate
 from app.auth.refresh_tokens import exchange_refresh_token
 from app.auth.strategies import RSAJWTStrategy
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
-
-bearer_transport = BearerTransport(tokenUrl="/auth/jwt/login")
 
 
 def _audience() -> str:
@@ -45,26 +36,7 @@ def get_jwt_strategy() -> RSAJWTStrategy:
     return RSAJWTStrategy(audience=_audience(), lifetime_seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
 
 
-auth_backend = AuthenticationBackend(
-    name="bearer-rsa",
-    transport=bearer_transport,
-    get_strategy=get_jwt_strategy,
-)
-
-fastapi_users = FastAPIUsers[User, uuid.UUID](get_user_manager, [auth_backend])
 router = APIRouter()
-
-router.include_router(
-    fastapi_users.get_auth_router(auth_backend, requires_verification=False),
-    prefix="/auth/jwt",
-    tags=["auth"],
-)
-router.include_router(
-    fastapi_users.get_register_router(UserRead, UserCreate), prefix="/auth", tags=["auth"]
-)
-router.include_router(
-    fastapi_users.get_users_router(UserRead, UserUpdate), prefix="/users", tags=["users"]
-)
 
 
 async def _google_client() -> GoogleOAuth2:
