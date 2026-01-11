@@ -188,15 +188,12 @@ def oauth_token(
         if not private_pem:
             raise HTTPException(status_code=500, detail="signing key not available")
 
-        # Build issuer URL, respecting X-Forwarded-Proto for services behind HTTPS terminators
-        base_url = str(request.base_url).rstrip("/")
-        if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
-            base_url = base_url.replace("http://", "https://", 1)
+        # Always use authenticate.opteryx.app as the issuer, not request.base_url
+        base_url = "https://authenticate.opteryx.app"
 
         payload = {
             "sub": data.get("sub", rec.get("client_id")),
-            # Use request base URL as the issuer so the token reflects the
-            # actual service URL being requested.
+            # Use authenticate.opteryx.app as the issuer so the token is consistent
             "iss": base_url,
             "aud": os.environ.get("DATA_AUDIENCE", "opteryx-api"),
             "iat": int(now.timestamp()),
@@ -272,9 +269,7 @@ def oauth_token(
         if not private_pem:
             raise HTTPException(status_code=500, detail="signing key not available")
 
-        base_url = str(request.base_url).rstrip("/")
-        if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
-            base_url = base_url.replace("http://", "https://", 1)
+        base_url = "https://authenticate.opteryx.app"
         payload = {
             "sub": data.get("client_id"),
             "iss": base_url,
@@ -442,11 +437,11 @@ def _well_known_metadata(base: str) -> Dict[str, Any]:
 
 @router.get("/.well-known/oauth-authorization-server", response_class=ORJSONResponse)
 def oauth_discovery(request: Request):
-    base = str(request.base_url)
+    base = "https://authenticate.opteryx.app/"
     return _well_known_metadata(base)
 
 
 @router.get("/.well-known/openid-configuration", response_class=ORJSONResponse)
 def oidc_discovery(request: Request):
-    base = str(request.base_url)
+    base = "https://authenticate.opteryx.app/"
     return _well_known_metadata(base)

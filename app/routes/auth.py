@@ -49,9 +49,8 @@ async def _google_client() -> GoogleOAuth2:
 
 @router.get("/auth/google/authorize")
 async def google_authorize(request: Request, client: GoogleOAuth2 = Depends(_google_client)):
-    redirect_uri = str(request.url_for("google_callback"))
-    if request.headers.get("X-Forwarded-Proto") == "https" and redirect_uri.startswith("http://"):
-        redirect_uri = redirect_uri.replace("http://", "https://", 1)
+    # Always use the production redirect_uri, not request.base_url
+    redirect_uri = "https://authenticate.opteryx.app/auth/google/callback"
     state = secrets.token_urlsafe(16)
     auth_url = await client.get_authorization_url(redirect_uri, state)
     return RedirectResponse(auth_url)
@@ -70,9 +69,8 @@ async def google_callback(
     from app.core import _get_firestore_client
     from app.core import create_access_token
 
-    redirect_uri = str(request.url_for("google_callback"))
-    if request.headers.get("X-Forwarded-Proto") == "https" and redirect_uri.startswith("http://"):
-        redirect_uri = redirect_uri.replace("http://", "https://", 1)
+    # Always use the production redirect_uri, not request.base_url
+    redirect_uri = "https://authenticate.opteryx.app/auth/google/callback"
     token = await client.get_access_token(code, redirect_uri=redirect_uri)
     account_id, email = await client.get_id_email(token["access_token"])
     if not account_id or not email:
@@ -145,9 +143,8 @@ async def google_callback(
         """
         return HTMLResponse(content=html_content)
 
-    base_url = str(request.base_url).rstrip("/")
-    if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
-        base_url = base_url.replace("http://", "https://", 1)
+    # Always use authenticate.opteryx.app as the issuer, not request.base_url
+    base_url = "https://authenticate.opteryx.app"
 
     # Create JWT with same claims as /token endpoint
     access_token, _ = create_access_token(client_id, base_url)
@@ -255,9 +252,7 @@ async def complete_onboarding(body: OnboardingCompleteRequest, request: Request)
             }
         )
         # Issue token for new client
-        base_url = str(request.base_url).rstrip("/")
-        if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
-            base_url = base_url.replace("http://", "https://", 1)
+        base_url = "https://authenticate.opteryx.app"
         access_token, kid = create_access_token(new_client_id, base_url)
         # Mark onboarding as completed
         doc_ref.update({"status": "completed", "linked_client_id": new_client_id})
@@ -613,9 +608,7 @@ def microsoft_callback(
         """
         return HTMLResponse(content=html_content)
 
-    base_url = str(request.base_url).rstrip("/")
-    if request.headers.get("X-Forwarded-Proto") == "https" and base_url.startswith("http://"):
-        base_url = base_url.replace("http://", "https://", 1)
+    base_url = "https://authenticate.opteryx.app"
 
     # Create JWT with same claims as /token endpoint
     access_token_local, _ = create_access_token(client_id_found, base_url)
