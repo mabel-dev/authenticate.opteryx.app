@@ -97,3 +97,51 @@ def token_endpoint(
         return response
 
     return {"access_token": token, "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS, "kid": kid}
+
+@router.post("/token/new-user")
+def token_new_user(
+    client_id: str = Form(...),
+):
+    """Generate a token for a newly registered user (no secret validation).
+    
+    This endpoint is called by register.opteryx after creating a new user account.
+    Unlike /token, it does NOT validate the client_secret, since new users won't have
+    a pre-established secret that can be hashed and verified.
+    
+    The client_id must be validated by the caller (register.opteryx) before calling this endpoint.
+    """
+    # Minimal validation of client_id format
+    validate_client_id(client_id)
+
+    # Verify the client exists (was just created by register.opteryx)
+    rec = _get_client_record(client_id)
+    if not rec:
+        logger.warning(f"Token generation failed: client not found - {client_id}")
+        raise HTTPException(status_code=404, detail="client not found")
+
+    status = rec.get("status", "active")
+    if status != "active":
+        logger.warning(f"Token generation failed: client not active - {client_id}, {status}")
+        raise HTTPException(
+            status_code=403, detail=f"account status '{status}' does not permit token generation"
+        )
+
+    # Always use authenticate.opteryx.app as the issuer, not request.base_url
+    base_url = "https://authenticate.opteryx.app"
+
+    token, kid = create_access_token(client_id, base_url)
+
+    # Update last authenticated timestamp
+    try:
+        from google.cloud import firestore as _firestore
+
+        ts = _firestore.SERVER_TIMESTAMP
+        db = _get_firestore_client()
+        try:
+            db.collection("auth_clients").document(client_id).update({"last_authenticated_at": ts})
+        except Exception as exc:
+            logger.debug("Failed to update last_authenticated_at for client %s: %s", client_id, exc)
+    except Exception as exc:
+        logger.debug("Failed to set last_authenticated_at: %s", exc)
+
+    return {"access_token": token, "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS, "kid": kid}
