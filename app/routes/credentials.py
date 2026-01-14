@@ -1,14 +1,12 @@
 """Client credential (PAT) management endpoints."""
 
 from fastapi import APIRouter
-from fastapi import Depends
 from fastapi import HTTPException
 from fastapi import Path
-from pydantic import BaseModel
 from orso.logging import get_logger
+from pydantic import BaseModel
 
 from app import client_credentials
-from app.core import _require_admin
 
 logger = get_logger()
 
@@ -44,14 +42,14 @@ async def create_credential(
     # TODO: Add authentication/authorization check - admin_token: str = Depends(...),
 ):
     """Create a new client credential (PAT).
-    
+
     This creates a Personal Access Token (PAT) for machine-to-machine authentication.
     The secret is shown only once and must be stored securely by the caller.
-    
+
     Args:
         client_id: Client identifier
         request: Credential creation parameters
-    
+
     Returns:
         Credential metadata with plaintext secret (shown only once)
     """
@@ -64,9 +62,9 @@ async def create_credential(
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    
+
     logger.info(f"Created credential {cred_id} for client {client_id}")
-    
+
     return {
         "client_id": client_id,
         "credential_id": cred_id,
@@ -81,31 +79,33 @@ async def list_credentials(
     # TODO: Add authentication/authorization check - admin_token: str = Depends(...),
 ):
     """List all active credentials for a client (without secrets).
-    
+
     Args:
         client_id: Client identifier
-    
+
     Returns:
         List of credential metadata (excluding secrets)
     """
     credentials = await client_credentials.list_credentials(client_id)
-    
+
     # Convert timestamps to ISO strings for JSON serialization
     result = []
     for cred in credentials:
         created_at = cred.get("created_at")
         expires_at = cred.get("expires_at")
         last_used_at = cred.get("last_used_at")
-        
-        result.append({
-            "credential_id": cred["credential_id"],
-            "type": cred.get("type", "unknown"),
-            "created_at": created_at.isoformat() if created_at else "",
-            "expires_at": expires_at.isoformat() if expires_at else "",
-            "scopes": cred.get("scopes", []),
-            "last_used_at": last_used_at.isoformat() if last_used_at else None,
-        })
-    
+
+        result.append(
+            {
+                "credential_id": cred["credential_id"],
+                "type": cred.get("type", "unknown"),
+                "created_at": created_at.isoformat() if created_at else "",
+                "expires_at": expires_at.isoformat() if expires_at else "",
+                "scopes": cred.get("scopes", []),
+                "last_used_at": last_used_at.isoformat() if last_used_at else None,
+            }
+        )
+
     return result
 
 
@@ -116,19 +116,19 @@ async def revoke_credential(
     # TODO: Add authentication/authorization check - admin_token: str = Depends(...),
 ):
     """Revoke a credential by deleting it.
-    
+
     Args:
         client_id: Client identifier
         credential_id: Credential ID to revoke
-    
+
     Returns:
         Success message
     """
     success = await client_credentials.revoke_credential(client_id, credential_id)
-    
+
     if not success:
         raise HTTPException(status_code=404, detail="credential not found")
-    
+
     logger.info(f"Revoked credential {credential_id} for client {client_id}")
-    
+
     return {"status": "revoked", "credential_id": credential_id}

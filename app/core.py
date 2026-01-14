@@ -1,6 +1,7 @@
 import hmac
 import os
 import time
+from functools import lru_cache
 from typing import TYPE_CHECKING
 from typing import Optional
 
@@ -8,7 +9,6 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
 from orso.logging import get_logger
-from functools import lru_cache
 
 from app import secret_store
 
@@ -68,6 +68,7 @@ _CLIENT_CACHE: dict = {}
 _CLIENT_CACHE_TTL = int(os.environ.get("CLIENT_CACHE_TTL", "60"))
 _FIRESTORE_CLIENT: Optional["firestore.Client"] = None
 
+
 @lru_cache(maxsize=1)
 def _get_firestore_client():
     """Return a cached Firestore client to avoid recreating gRPC channels per request."""
@@ -112,14 +113,16 @@ def _require_admin(token: Optional[str]) -> None:
         raise HTTPException(status_code=403, detail="invalid admin token")
 
 
-def create_access_token(client_id: str, base_url: str, policies: Optional[list[list[str]]] = None) -> tuple[str, str]:
+def create_access_token(
+    client_id: str, base_url: str, policies: Optional[list[list[str]]] = None
+) -> tuple[str, str]:
     """Create a JWT access token for a client.
-    
+
     Args:
         client_id: Client identifier
         base_url: Token issuer base URL
         policies: Optional list of [pattern, role] pairs for embedded authorization
-    
+
     Returns:
         tuple of (token, kid)
     """
@@ -131,7 +134,11 @@ def create_access_token(client_id: str, base_url: str, policies: Optional[list[l
 
     rec = _get_client_record(client_id)
     if not rec:
-        raise HTTPException(status_code=401, detail="client not found")
+        raise HTTPException(
+            status_code=401,
+            detail="client not found",
+            headers={"WWW-Authenticate": 'Bearer error="invalid_client"'},
+        )
 
     status = rec.get("status", "active")
     if status != "active":
@@ -161,23 +168,25 @@ def create_access_token(client_id: str, base_url: str, policies: Optional[list[l
         "worker": rec.get("worker", ""),
         "entitlement": ",".join(rec.get("entitlements", [])),
     }
-    
+
     # Add policies claim if provided
     if policies is not None:
         payload["policies"] = policies
-    
+
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
     return token, kid
 
 
-def create_user_access_token(username: str, policies: Optional[list[list[str]]] = None, lifetime_seconds: int = 300) -> str:
+def create_user_access_token(
+    username: str, policies: Optional[list[list[str]]] = None, lifetime_seconds: int = 300
+) -> str:
     """Create a JWT access token for a username (for refresh flow).
-    
+
     Args:
         username: User identifier
         policies: Optional list of [pattern, role] pairs for embedded authorization
         lifetime_seconds: Token lifetime (default 5 minutes)
-        
+
     Returns:
         access_token JWT
     """
@@ -205,11 +214,11 @@ def create_user_access_token(username: str, policies: Optional[list[list[str]]] 
         "exp": int(exp.timestamp()),
         "token_type": "access",
     }
-    
+
     # Add policies claim if provided
     if policies is not None:
         payload["policies"] = policies
-    
+
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
     return token
 

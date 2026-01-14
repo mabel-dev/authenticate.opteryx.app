@@ -149,7 +149,7 @@ async def google_callback(
 
     # Create JWT access token
     access_token, _ = create_access_token(client_id, base_url)
-    
+
     # Create refresh token
     refresh_token_jwt, refresh_expires_in = await create_refresh_token(
         username=client_id,  # Using client_id as username for now
@@ -157,9 +157,9 @@ async def google_callback(
         device_metadata={
             "user_agent": request.headers.get("user-agent", ""),
             "ip": request.client.host if request.client else "",
-        }
+        },
     )
-    
+
     expires_at = int(
         (
             datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
@@ -288,9 +288,9 @@ async def complete_onboarding(body: OnboardingCompleteRequest, request: Request)
 async def refresh_refresh_token(refresh_token: str, user_manager=Depends(get_user_manager)):
     try:
         new_token, user_data = await rotate_refresh_token(refresh_token)
-    except ValueError as e:
+    except ValueError:
         raise HTTPException(status_code=401, detail="invalid refresh token")
-    
+
     username = user_data.get("username")
     user = await user_manager.get(username)
     if user is None or not user.is_active or user.status != "active":
@@ -641,7 +641,7 @@ async def microsoft_callback(
         device_metadata={
             "user_agent": request.headers.get("user-agent", ""),
             "ip": request.client.host if request.client else "",
-        }
+        },
     )
 
     if set_cookie:

@@ -31,11 +31,23 @@ def validate_client_id(client_id: str) -> None:
         logger.warning(
             f"Client ID validation failed: invalid length - {len(client_id) if client_id else 0}",
         )
-        raise HTTPException(status_code=401, detail="authentication failed")
+        raise HTTPException(
+            status_code=401,
+            detail="authentication failed",
+            headers={
+                "WWW-Authenticate": 'Bearer error="invalid_request", error_description="Malformed client_id"'
+            },
+        )
 
     if not CLIENT_ID_PATTERN.match(client_id):
         logger.warning(f"Client ID validation failed: invalid format - {client_id}")
-        raise HTTPException(status_code=401, detail="authentication failed")
+        raise HTTPException(
+            status_code=401,
+            detail="authentication failed",
+            headers={
+                "WWW-Authenticate": 'Bearer error="invalid_request", error_description="Malformed client_id"'
+            },
+        )
 
 
 def validate_kid(kid: Optional[str]) -> None:
@@ -49,8 +61,16 @@ def validate_kid(kid: Optional[str]) -> None:
     """
     if not kid:
         logger.warning("KID validation failed: missing KID")
-        raise HTTPException(status_code=401, detail="authentication failed")
+        raise HTTPException(
+            status_code=401,
+            detail="authentication failed",
+            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+        )
 
     if not KID_PATTERN.match(kid):
         logger.warning(f"KID validation failed: invalid format (expected 8 digits) - {kid}")
-        raise HTTPException(status_code=401, detail="authentication failed")
+        raise HTTPException(
+            status_code=401,
+            detail="authentication failed",
+            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+        )

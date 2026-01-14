@@ -25,7 +25,11 @@ def get_current_user(authorization: Optional[str] = Header(None)):
     # Expect 'Bearer <token>' as Authorization header
     if not authorization or not authorization.lower().startswith("bearer "):
         logger.warning("Me endpoint failed: missing bearer token")
-        raise HTTPException(status_code=401, detail="authentication failed")
+        raise HTTPException(
+            status_code=401,
+            detail="authentication failed",
+            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+        )
 
     token = authorization.split(" ", 1)[1]
 
@@ -55,5 +59,21 @@ def get_current_user(authorization: Optional[str] = Header(None)):
     except HTTPException:
         raise
     except Exception as e:
+        error_msg = str(e).lower()
         logger.warning(f"Me endpoint failed: token validation error - {str(e)}")
-        raise HTTPException(status_code=401, detail="authentication failed")
+
+        # Distinguish expired tokens for client-side refresh logic
+        if "expired" in error_msg:
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={
+                    "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The access token expired"'
+                },
+            )
+        else:
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+            )

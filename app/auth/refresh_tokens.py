@@ -11,13 +11,12 @@ This module manages refresh tokens using:
 from __future__ import annotations
 
 import datetime
-import secrets
 import uuid
 from typing import Optional
 
 from google.cloud import firestore
-from jose import jwt
 from jose import JWTError
+from jose import jwt
 
 from app.core import _get_firestore_client
 from app.keys import ensure_key_for_date
@@ -42,37 +41,39 @@ async def create_refresh_token(
     device_metadata: Optional[dict] = None,
 ) -> tuple[str, int]:
     """Create a new refresh token JWT and store metadata in Firestore.
-    
+
     Args:
         username: User identifier
         idp: Identity provider (google/microsoft/credentials)
         device_metadata: Optional device/browser info
-        
+
     Returns:
         tuple of (refresh_token_jwt, expires_in_seconds)
     """
     jti = str(uuid.uuid4())
     now = _now()
     exp = _expiry()
-    
+
     # Store metadata in Firestore first
     db = _get_firestore_client()
     doc_ref = db.collection("users").document(username).collection("refresh-tokens").document(jti)
-    
-    doc_ref.set({
-        "sequence-id": 0,  # Initial sequence
-        "issued-at": now,
-        "expires-at": exp,
-        "device-metadata": device_metadata or {},
-        "idp": idp,
-    })
-    
+
+    doc_ref.set(
+        {
+            "sequence-id": 0,  # Initial sequence
+            "issued-at": now,
+            "expires-at": exp,
+            "device-metadata": device_metadata or {},
+            "idp": idp,
+        }
+    )
+
     # Mint JWT with jti and sequence
     kid = ensure_key_for_date(now.date())
     private_pem = get_private_pem_for_date(kid)
     if not private_pem:
         raise RuntimeError("signing key not available")
-    
+
     payload = {
         "sub": username,
         "aud": AUDIENCE,
@@ -82,22 +83,22 @@ async def create_refresh_token(
         "jti": jti,
         "seq": 0,  # Initial sequence
     }
-    
+
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
     expires_in = int((exp - now).total_seconds())
-    
+
     return token, expires_in
 
 
 async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     """Exchange a refresh token for a new one (atomic rotation with sequence check).
-    
+
     Args:
         refresh_token: The JWT refresh token to rotate
-        
+
     Returns:
         tuple of (new_refresh_token_jwt, user_data_dict)
-        
+
     Raises:
         ValueError: If token is invalid, expired, revoked, or reused
     """
@@ -108,58 +109,58 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
         pub_pem = public_pem_for_date(kid)
         if not pub_pem:
             raise ValueError("signing key not found")
-        
+
         payload = jwt.decode(refresh_token, pub_pem, algorithms=["RS256"], audience=AUDIENCE)
     except JWTError as e:
         raise ValueError(f"invalid token: {e}")
-    
+
     username = payload.get("sub")
     jti = payload.get("jti")
     seq_in_token = payload.get("seq")
     token_type = payload.get("token_type")
-    
+
     if not username or not jti or seq_in_token is None:
         raise ValueError("malformed token payload")
-    
+
     if token_type != "refresh":
         raise ValueError("not a refresh token")
-    
+
     # Atomic transaction: read doc, verify seq, increment, update
     db = _get_firestore_client()
     doc_ref = db.collection("users").document(username).collection("refresh-tokens").document(jti)
-    
+
     @firestore.transactional
     def _rotate_transaction(transaction, doc_ref, seq_in_token):
         doc = doc_ref.get(transaction=transaction)
-        
+
         if not doc.exists:
             # Token has been deleted (revoked)
             raise ValueError("token revoked")
-        
+
         data = doc.to_dict()
         seq_in_doc = data.get("sequence-id", 0)
         expires_at = data.get("expires-at")
-        
+
         # Check expiry
         if isinstance(expires_at, datetime.datetime) and expires_at < _now():
             raise ValueError("token expired")
-        
+
         # Reuse detection: seq must match
         if seq_in_doc != seq_in_token:
             # REUSE DETECTED - compromised token
             # Delete ALL refresh tokens for this user
             _revoke_all_user_tokens(username)
             raise ValueError("token reuse detected - all tokens revoked")
-        
+
         # Increment sequence in-document
         new_seq = seq_in_doc + 1
         transaction.update(doc_ref, {"sequence-id": new_seq})
-        
+
         return data, new_seq
-    
+
     transaction = db.transaction()
     doc_data, new_seq = _rotate_transaction(transaction, doc_ref, seq_in_token)
-    
+
     # Mint new JWT with incremented sequence
     now = _now()
     exp = _expiry()
@@ -167,7 +168,7 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     private_pem = get_private_pem_for_date(kid)
     if not private_pem:
         raise RuntimeError("signing key not available")
-    
+
     new_payload = {
         "sub": username,
         "aud": AUDIENCE,
@@ -177,21 +178,21 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
         "jti": jti,  # Same jti, new seq
         "seq": new_seq,
     }
-    
+
     new_token = jwt.encode(new_payload, private_pem, algorithm="RS256", headers={"kid": kid})
-    
+
     user_data = {
         "username": username,
         "idp": doc_data.get("idp"),
         "device_metadata": doc_data.get("device-metadata", {}),
     }
-    
+
     return new_token, user_data
 
 
 async def revoke_refresh_token(username: str, jti: str) -> None:
     """Revoke a specific refresh token by deleting its document.
-    
+
     Args:
         username: User identifier
         jti: Token ID to revoke
@@ -203,13 +204,13 @@ async def revoke_refresh_token(username: str, jti: str) -> None:
 
 def _revoke_all_user_tokens(username: str) -> None:
     """Revoke all refresh tokens for a user (compromise scenario).
-    
+
     Args:
         username: User identifier
     """
     db = _get_firestore_client()
     tokens_ref = db.collection("users").document(username).collection("refresh-tokens")
-    
+
     # Delete all documents in batch
     batch = db.batch()
     for doc in tokens_ref.stream():
@@ -219,26 +220,28 @@ def _revoke_all_user_tokens(username: str) -> None:
 
 async def list_user_refresh_tokens(username: str) -> list[dict]:
     """List all active refresh tokens for a user (admin/debugging).
-    
+
     Args:
         username: User identifier
-        
+
     Returns:
         List of token metadata dicts
     """
     db = _get_firestore_client()
     tokens_ref = db.collection("users").document(username).collection("refresh-tokens")
-    
+
     tokens = []
     for doc in tokens_ref.stream():
         data = doc.to_dict()
-        tokens.append({
-            "jti": doc.id,
-            "sequence-id": data.get("sequence-id"),
-            "issued-at": data.get("issued-at"),
-            "expires-at": data.get("expires-at"),
-            "idp": data.get("idp"),
-            "device-metadata": data.get("device-metadata", {}),
-        })
-    
+        tokens.append(
+            {
+                "jti": doc.id,
+                "sequence-id": data.get("sequence-id"),
+                "issued-at": data.get("issued-at"),
+                "expires-at": data.get("expires-at"),
+                "idp": data.get("idp"),
+                "device-metadata": data.get("device-metadata", {}),
+            }
+        )
+
     return tokens

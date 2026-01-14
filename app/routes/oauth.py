@@ -137,7 +137,13 @@ def oauth_token(
             logger.warning(
                 f"OAuth token failed: refresh token revoked - {refresh_token}, client_id: {client_id}"
             )
-            raise HTTPException(status_code=401, detail="authentication failed")
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={
+                    "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The refresh token has been revoked"'
+                },
+            )
         # Determine client id from refresh token and load client record
         client_id_from_token = data.get("client_id")
         rec = _get_client_record(client_id_from_token)
@@ -175,7 +181,13 @@ def oauth_token(
                 logger.warning(
                     f"OAuth token failed: refresh token expired - {refresh_token}, client_id: {client_id}"
                 )
-                raise HTTPException(status_code=401, detail="authentication failed")
+                raise HTTPException(
+                    status_code=401,
+                    detail="authentication failed",
+                    headers={
+                        "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The refresh token expired"'
+                    },
+                )
         except Exception:
             pass
 
@@ -387,7 +399,11 @@ def userinfo(authorization: Optional[str] = Header(None)):
     # Expect 'Bearer <token>' as Authorization header
     if not authorization or not authorization.lower().startswith("bearer "):
         logger.warning("Userinfo failed: missing bearer token")
-        raise HTTPException(status_code=401, detail="authentication failed")
+        raise HTTPException(
+            status_code=401,
+            detail="authentication failed",
+            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+        )
     token = authorization.split(" ", 1)[1]
     try:
         header = jwt.get_unverified_header(token)
@@ -412,8 +428,24 @@ def userinfo(authorization: Optional[str] = Header(None)):
     except HTTPException:
         raise
     except Exception as e:
+        error_msg = str(e).lower()
         logger.warning(f"Userinfo failed: token validation error - {str(e)}")
-        raise HTTPException(status_code=401, detail="authentication failed")
+
+        # Distinguish expired tokens for client-side refresh logic
+        if "expired" in error_msg:
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={
+                    "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The access token expired"'
+                },
+            )
+        else:
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+            )
 
 
 def _well_known_metadata(base: str) -> Dict[str, Any]:

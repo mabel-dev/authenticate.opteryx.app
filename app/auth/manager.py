@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+import secrets
 from datetime import datetime
 from datetime import timezone
 from typing import AsyncGenerator
 
 from fastapi import Depends
-import hashlib
-import secrets
 
 from app.auth.firestore_user_db import FirestoreUserDatabase
 from app.auth.models import User
@@ -45,7 +45,9 @@ class UserManager:
                 return False
             salt_hex, iters_s, hash_hex = parts
             iters = int(iters_s)
-            dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), iters)
+            dk = hashlib.pbkdf2_hmac(
+                "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), iters
+            )
             return secrets.compare_digest(dk.hex(), hash_hex)
         except Exception:
             return False
