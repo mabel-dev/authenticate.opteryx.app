@@ -13,3 +13,18 @@ lint: ## Run all linting tools
 	@echo "Formatting code..."
 	@$(PYTHON) -m ruff format $(SRC_DIR)
 	@echo "Linting complete!"
+
+test: ## Run all unit tests
+	@$(PYTHON) -m pytest tests/ -v
+
+test-quick: ## Run all unit tests without verbose output
+	@$(PYTHON) -m pytest tests/ -q
+
+test-refresh: ## Test refresh token flow
+	@$(PYTHON) -m pytest tests/test_token_refresh.py -v
+
+test-pat: ## Test PAT/client credentials
+	@$(PYTHON) -m pytest tests/test_client_credentials.py -v
+
+test-coverage: ## Run tests with coverage report
+	@$(PYTHON) -m pytest tests/ --cov=app --cov-report=term-missing

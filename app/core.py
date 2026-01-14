@@ -67,7 +67,7 @@ _CLIENT_CACHE: dict = {}
 _CLIENT_CACHE_TTL = int(os.environ.get("CLIENT_CACHE_TTL", "60"))
 _FIRESTORE_CLIENT: Optional["firestore.Client"] = None
 
-
+@lru_cache(maxsize=1)
 def _get_firestore_client():
     """Return a cached Firestore client to avoid recreating gRPC channels per request."""
     global _FIRESTORE_CLIENT
@@ -111,9 +111,14 @@ def _require_admin(token: Optional[str]) -> None:
         raise HTTPException(status_code=403, detail="invalid admin token")
 
 
-def create_access_token(client_id: str, base_url: str) -> tuple[str, str]:
+def create_access_token(client_id: str, base_url: str, policies: Optional[list[list[str]]] = None) -> tuple[str, str]:
     """Create a JWT access token for a client.
-
+    
+    Args:
+        client_id: Client identifier
+        base_url: Token issuer base URL
+        policies: Optional list of [pattern, role] pairs for embedded authorization
+    
     Returns:
         tuple of (token, kid)
     """
@@ -155,8 +160,57 @@ def create_access_token(client_id: str, base_url: str) -> tuple[str, str]:
         "worker": rec.get("worker", ""),
         "entitlement": ",".join(rec.get("entitlements", [])),
     }
+    
+    # Add policies claim if provided
+    if policies is not None:
+        payload["policies"] = policies
+    
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
     return token, kid
+
+
+def create_user_access_token(username: str, policies: Optional[list[list[str]]] = None, lifetime_seconds: int = 300) -> str:
+    """Create a JWT access token for a username (for refresh flow).
+    
+    Args:
+        username: User identifier
+        policies: Optional list of [pattern, role] pairs for embedded authorization
+        lifetime_seconds: Token lifetime (default 5 minutes)
+        
+    Returns:
+        access_token JWT
+    """
+    from datetime import datetime
+    from datetime import timedelta
+    from datetime import timezone
+
+    from jose import jwt
+
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(seconds=lifetime_seconds)
+    use_date = now.date()
+    kid = __import__("app.keys", fromlist=["ensure_key_for_date"]).ensure_key_for_date(use_date)
+
+    private_pem = __import__(
+        "app.keys", fromlist=["get_private_pem_for_date"]
+    ).get_private_pem_for_date(kid)
+    if not private_pem:
+        raise HTTPException(status_code=500, detail="signing key not available")
+
+    payload = {
+        "sub": username,
+        "aud": "opteryx",
+        "iat": int(now.timestamp()),
+        "exp": int(exp.timestamp()),
+        "token_type": "access",
+    }
+    
+    # Add policies claim if provided
+    if policies is not None:
+        payload["policies"] = policies
+    
+    token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
+    return token
 
 
 __all__ = [
@@ -165,6 +219,7 @@ __all__ = [
     "_get_firestore_client",
     "_detect_project",
     "create_access_token",
+    "create_user_access_token",
     "ACCESS_TOKEN_EXPIRATION_MINUTES",
     "ACCESS_TOKEN_EXPIRATION_SECONDS",
 ]

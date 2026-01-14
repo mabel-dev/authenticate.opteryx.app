@@ -42,7 +42,7 @@ class RSAJWTStrategy:
     async def destroy_token(self, _token: str, _user: User) -> None:  # pragma: no cover - no-op
         return None
 
-    async def write_token(self, user: User) -> str:
+    async def write_token(self, user: User, policies: Optional[list[list[str]]] = None) -> str:
         now = datetime.datetime.now(datetime.timezone.utc)
         exp = now + datetime.timedelta(seconds=self.lifetime_seconds)
         kid = ensure_key_for_date(now.date())
@@ -59,4 +59,7 @@ class RSAJWTStrategy:
             "entitlements": user.entitlements,
             "status": user.status,
         }
+        # Add policies claim if provided
+        if policies is not None:
+            payload["policies"] = policies
         return jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})

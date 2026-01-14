@@ -66,6 +66,7 @@ async def google_callback(
 ):
     from google.cloud import firestore as _firestore
 
+    from app.auth.refresh_tokens import create_refresh_token
     from app.core import _get_firestore_client
     from app.core import create_access_token
 
@@ -146,8 +147,19 @@ async def google_callback(
     # Always use authenticate.opteryx.app as the issuer, not request.base_url
     base_url = "https://authenticate.opteryx.app"
 
-    # Create JWT with same claims as /token endpoint
+    # Create JWT access token
     access_token, _ = create_access_token(client_id, base_url)
+    
+    # Create refresh token
+    refresh_token_jwt, refresh_expires_in = await create_refresh_token(
+        username=client_id,  # Using client_id as username for now
+        idp="google",
+        device_metadata={
+            "user_agent": request.headers.get("user-agent", ""),
+            "ip": request.client.host if request.client else "",
+        }
+    )
+    
     expires_at = int(
         (
             datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
@@ -168,7 +180,7 @@ async def google_callback(
         )
         return response
 
-    # Return HTML page that redirects with token in URL fragment
+    # Return HTML page that redirects with tokens in URL fragment
     # URL fragment is not sent to server but accessible to client-side JavaScript
     html_content = f"""
     <!DOCTYPE html>
@@ -180,8 +192,8 @@ async def google_callback(
     <body>
         <p>Authentication successful. Redirecting...</p>
         <script>
-            // Redirect to app with token in URL fragment
-            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token}' + '&expires_at=' + '{expires_at}';
+            // Redirect to app with tokens in URL fragment
+            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
         </script>
     </body>
     </html>
@@ -339,7 +351,7 @@ def microsoft_authorize(request: Request, redirect_uri: Optional[str] = None):
 
 
 @router.get("/auth/microsoft/callback")
-def microsoft_callback(
+async def microsoft_callback(
     code: Optional[str] = None,
     state: Optional[str] = None,
     request: Request = None,
@@ -542,6 +554,7 @@ def microsoft_callback(
     # Look up identity in Firestore to find the client
     from google.cloud import firestore as _firestore
 
+    from app.auth.refresh_tokens import create_refresh_token
     from app.core import _get_firestore_client
     from app.core import create_access_token
 
@@ -618,6 +631,16 @@ def microsoft_callback(
         ).timestamp()
     )
 
+    # Mint refresh token for this authenticated user
+    refresh_token_jwt, refresh_expires_in = await create_refresh_token(
+        username=client_id_found,
+        idp="microsoft",
+        device_metadata={
+            "user_agent": request.headers.get("user-agent", ""),
+            "ip": request.client.host if request.client else "",
+        }
+    )
+
     if set_cookie:
         response = JSONResponse({"okay": True})
         response.set_cookie(
@@ -644,7 +667,7 @@ def microsoft_callback(
         <p>Authentication successful. Redirecting...</p>
         <script>
             // Redirect to app with token in URL fragment
-            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token_local}' + '&expires_at=' + '{expires_at}';
+            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token_local}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
         </script>
     </body>
     </html>
