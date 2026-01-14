@@ -8,6 +8,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
 from orso.logging import get_logger
+from functools import lru_cache
 
 from app import secret_store
 
