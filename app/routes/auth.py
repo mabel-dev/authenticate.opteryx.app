@@ -23,7 +23,7 @@ from pydantic import BaseModel
 from app import secret_store
 from app import secrets as microsoft_secrets
 from app.auth.manager import get_user_manager
-from app.auth.refresh_tokens import exchange_refresh_token
+from app.auth.refresh_tokens import rotate_refresh_token
 from app.auth.strategies import RSAJWTStrategy
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 
@@ -286,10 +286,13 @@ async def complete_onboarding(body: OnboardingCompleteRequest, request: Request)
 
 @router.post("/auth/refresh")
 async def refresh_refresh_token(refresh_token: str, user_manager=Depends(get_user_manager)):
-    token_record = await exchange_refresh_token(refresh_token)
-    if token_record is None:
+    try:
+        new_token, user_data = await rotate_refresh_token(refresh_token)
+    except ValueError as e:
         raise HTTPException(status_code=401, detail="invalid refresh token")
-    user = await user_manager.get(token_record["user_id"])
+    
+    username = user_data.get("username")
+    user = await user_manager.get(username)
     if user is None or not user.is_active or user.status != "active":
         raise HTTPException(status_code=403, detail="user inactive")
     jwt_strategy = get_jwt_strategy()
@@ -298,7 +301,7 @@ async def refresh_refresh_token(refresh_token: str, user_manager=Depends(get_use
         "access_token": access_token,
         "token_type": "bearer",
         "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
-        "refresh_token": refresh_token,
+        "refresh_token": new_token,
     }
 
 
