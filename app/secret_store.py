@@ -154,7 +154,7 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
     backend, client, project = get_secret_backend()
     # Store versions under a daily secret (one secret per kid's date). Each
     # secret version contains JSON {"kid":..., "pem":..., "expires":...}.
-    expires_dt = datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(days=4)
+    expires_dt = datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(days=30)
     expires_at = expires_dt.isoformat() + "Z"
 
     from google.api_core import exceptions as gcp_exceptions  # type: ignore
