@@ -125,41 +125,47 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     if token_type != "refresh":
         raise ValueError("not a refresh token")
 
-    # Atomic transaction: read doc, verify seq, increment, update
+    # Read document, verify sequence, and update
     db = _get_firestore_client()
     doc_ref = db.collection("users").document(username).collection("refresh-tokens").document(jti)
 
-    @firestore.transactional
-    def _rotate_transaction(transaction, doc_ref, seq_in_token):
-        doc = doc_ref.get(transaction=transaction)
+    from orso.logging import get_logger
+    logger = get_logger()
+    logger.info(f"rotate_refresh_token: starting for username={username}, jti={jti}, seq={seq_in_token}")
 
-        if not doc.exists:
-            # Token has been deleted (revoked)
-            raise ValueError("token revoked")
+    # Read the document
+    doc = doc_ref.get()
 
-        data = doc.to_dict()
-        seq_in_doc = data.get("sequence-id", 0)
-        expires_at = data.get("expires-at")
+    if not doc.exists:
+        # Token has been deleted (revoked)
+        logger.warning(f"rotate_refresh_token: token not found (revoked) - jti={jti}")
+        raise ValueError("token revoked")
 
-        # Check expiry
-        if isinstance(expires_at, datetime.datetime) and expires_at < _now():
-            raise ValueError("token expired")
+    data = doc.to_dict()
+    seq_in_doc = data.get("sequence-id", 0)
+    expires_at = data.get("expires-at")
 
-        # Reuse detection: seq must match
-        if seq_in_doc != seq_in_token:
-            # REUSE DETECTED - compromised token
-            # Delete ALL refresh tokens for this user
-            _revoke_all_user_tokens(username)
-            raise ValueError("token reuse detected - all tokens revoked")
+    logger.info(f"rotate_refresh_token: current seq_in_doc={seq_in_doc}, seq_in_token={seq_in_token}, jti={jti}")
 
-        # Increment sequence in-document
-        new_seq = seq_in_doc + 1
-        transaction.update(doc_ref, {"sequence-id": new_seq})
+    # Check expiry
+    if isinstance(expires_at, datetime.datetime) and expires_at < _now():
+        logger.warning(f"rotate_refresh_token: token expired - jti={jti}, expires_at={expires_at}")
+        raise ValueError("token expired")
 
-        return data, new_seq
+    # Reuse detection: seq must match
+    if seq_in_doc != seq_in_token:
+        # REUSE DETECTED - compromised token
+        # Delete ALL refresh tokens for this user
+        logger.error(f"rotate_refresh_token: REUSE DETECTED - seq_in_doc={seq_in_doc}, seq_in_token={seq_in_token}, jti={jti}, username={username}")
+        _revoke_all_user_tokens(username)
+        raise ValueError("token reuse detected - all tokens revoked")
 
-    transaction = db.transaction()
-    doc_data, new_seq = _rotate_transaction(transaction, doc_ref, seq_in_token)
+    # Increment sequence in-document
+    new_seq = seq_in_doc + 1
+    doc_ref.update({"sequence-id": new_seq})
+    logger.info(f"rotate_refresh_token: updated seq to {new_seq} for jti={jti}")
+
+    doc_data = data
 
     # Mint new JWT with incremented sequence
     now = _now()
