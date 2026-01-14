@@ -17,6 +17,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
+from httpx_oauth.clients.github import GitHubOAuth2
 from httpx_oauth.clients.google import GoogleOAuth2
 from pydantic import BaseModel
 
@@ -45,6 +46,22 @@ async def _google_client() -> GoogleOAuth2:
     if not client_id or not client_secret:
         raise HTTPException(status_code=500, detail="google oauth not configured")
     return GoogleOAuth2(client_id, client_secret, scopes=["openid", "email", "profile"])
+
+
+async def _github_client() -> GitHubOAuth2:
+    client_id = secret_store.get_secret_value("github-oauth-client-id")
+    client_secret = secret_store.get_secret_value("github-oauth-client-secret")
+    if not client_id or not client_secret:
+        raise HTTPException(status_code=500, detail="github oauth not configured")
+    return GitHubOAuth2(client_id, client_secret, scopes=["read:user", "user:email"])
+
+
+async def _github_client() -> GitHubOAuth2:
+    client_id = secret_store.get_secret_value("github-oauth-client-id")
+    client_secret = secret_store.get_secret_value("github-oauth-client-secret")
+    if not client_id or not client_secret:
+        raise HTTPException(status_code=500, detail="github oauth not configured")
+    return GitHubOAuth2(client_id, client_secret, scopes=["read:user", "user:email"])
 
 
 @router.get("/auth/google/authorize")
@@ -193,6 +210,288 @@ async def google_callback(
         <p>Authentication successful. Redirecting...</p>
         <script>
             // Redirect to app with tokens in URL fragment
+            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
+        </script>
+    </body>
+    </html>
+    """
+    return HTMLResponse(content=html_content)
+
+
+@router.get("/auth/github/authorize")
+async def github_authorize(request: Request, client: GitHubOAuth2 = Depends(_github_client)):
+    redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
+    state = secrets.token_urlsafe(16)
+    auth_url = await client.get_authorization_url(redirect_uri, state)
+    return RedirectResponse(auth_url)
+
+
+@router.get("/auth/github/callback", name="github_callback")
+async def github_callback(
+    request: Request,
+    code: str,
+    state: Optional[str] = None,
+    set_cookie: bool = Query(False),
+    client: GitHubOAuth2 = Depends(_github_client),
+):
+    from google.cloud import firestore as _firestore
+
+    from app.auth.refresh_tokens import create_refresh_token
+    from app.core import _get_firestore_client
+    from app.core import create_access_token
+
+    redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
+    token = await client.get_access_token(code, redirect_uri=redirect_uri)
+    account_id, email = await client.get_id_email(token["access_token"])
+    if not account_id or not email:
+        raise HTTPException(status_code=400, detail="unable to fetch github profile")
+
+    # Look up identity in Firestore
+    db = _get_firestore_client()
+    clients_ref = db.collection("auth_clients")
+    client_id = None
+
+    for client_doc in clients_ref.stream():
+        identities_ref = client_doc.reference.collection("identities")
+        for identity_doc in (
+            identities_ref.where("email", "==", email).where("provider", "==", "github").stream()
+        ):
+            identity_data = identity_doc.to_dict()
+            if identity_data.get("email") == email and identity_data.get("provider") == "github":
+                client_id = client_doc.id
+
+                # Update last authenticated timestamp
+                ts = _firestore.SERVER_TIMESTAMP
+                try:
+                    identity_doc.reference.update({"last_authenticated_at": ts})
+                    try:
+                        client_doc.reference.update({"last_authenticated_at": ts})
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+                break
+        if client_id:
+            break
+
+    if not client_id:
+        # Create onboarding request
+        onboarding_id = uuid.uuid4().hex
+        now = datetime.now(timezone.utc)
+        expires_at = now + timedelta(hours=6)
+        db.collection("onboarding_requests").document(onboarding_id).set(
+            {
+                "email": email,
+                "provider": "github",
+                "account_id": account_id,
+                "status": "pending",
+                "created_at": _firestore.SERVER_TIMESTAMP,
+                "expires_at": expires_at,
+            }
+        )
+        html_content = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Complete Registration</title>
+            <meta charset="utf-8">
+        </head>
+        <body>
+            <p>Registration required. Redirecting to onboarding...</p>
+            <script>
+                window.location.href = 'https://opteryx.app/onboard/#onboard_id=' + '{onboarding_id}';
+            </script>
+        </body>
+        </html>
+        """
+        return HTMLResponse(content=html_content)
+
+    base_url = "https://authenticate.opteryx.app"
+
+    # Create JWT access token
+    access_token, _ = create_access_token(client_id, base_url)
+
+    # Create refresh token
+    refresh_token_jwt, refresh_expires_in = await create_refresh_token(
+        username=client_id,
+        idp="github",
+        device_metadata={
+            "user_agent": request.headers.get("user-agent", ""),
+            "ip": request.client.host if request.client else "",
+        },
+    )
+
+    expires_at = int(
+        (
+            datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
+        ).timestamp()
+    )
+
+    if set_cookie:
+        response = JSONResponse({"okay": True})
+        response.set_cookie(
+            domain="opteryx.app",
+            key="opteryx_token",
+            value=access_token,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            expires=ACCESS_TOKEN_EXPIRATION_SECONDS,
+            path="/",
+        )
+        return response
+
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Authentication Successful</title>
+        <meta charset="utf-8">
+    </head>
+    <body>
+        <p>Authentication successful. Redirecting...</p>
+        <script>
+            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
+        </script>
+    </body>
+    </html>
+    """
+    return HTMLResponse(content=html_content)
+
+
+@router.get("/auth/github/authorize")
+async def github_authorize(request: Request, client: GitHubOAuth2 = Depends(_github_client)):
+    redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
+    state = secrets.token_urlsafe(16)
+    auth_url = await client.get_authorization_url(redirect_uri, state)
+    return RedirectResponse(auth_url)
+
+
+@router.get("/auth/github/callback", name="github_callback")
+async def github_callback(
+    request: Request,
+    code: str,
+    state: Optional[str] = None,
+    set_cookie: bool = Query(False),
+    client: GitHubOAuth2 = Depends(_github_client),
+):
+    from google.cloud import firestore as _firestore
+
+    from app.auth.refresh_tokens import create_refresh_token
+    from app.core import _get_firestore_client
+    from app.core import create_access_token
+
+    redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
+    token = await client.get_access_token(code, redirect_uri=redirect_uri)
+    account_id, email = await client.get_id_email(token["access_token"])
+    if not account_id or not email:
+        raise HTTPException(status_code=400, detail="unable to fetch github profile")
+
+    # Look up identity in Firestore
+    db = _get_firestore_client()
+    clients_ref = db.collection("auth_clients")
+    client_id = None
+
+    for client_doc in clients_ref.stream():
+        identities_ref = client_doc.reference.collection("identities")
+        for identity_doc in (
+            identities_ref.where("email", "==", email).where("provider", "==", "github").stream()
+        ):
+            identity_data = identity_doc.to_dict()
+            if identity_data.get("email") == email and identity_data.get("provider") == "github":
+                client_id = client_doc.id
+
+                # Update last authenticated timestamp
+                ts = _firestore.SERVER_TIMESTAMP
+                try:
+                    identity_doc.reference.update({"last_authenticated_at": ts})
+                    try:
+                        client_doc.reference.update({"last_authenticated_at": ts})
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+                break
+        if client_id:
+            break
+
+    if not client_id:
+        # Create onboarding request
+        onboarding_id = uuid.uuid4().hex
+        now = datetime.now(timezone.utc)
+        expires_at = now + timedelta(hours=6)
+        db.collection("onboarding_requests").document(onboarding_id).set(
+            {
+                "email": email,
+                "provider": "github",
+                "account_id": account_id,
+                "status": "pending",
+                "created_at": _firestore.SERVER_TIMESTAMP,
+                "expires_at": expires_at,
+            }
+        )
+        html_content = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Complete Registration</title>
+            <meta charset="utf-8">
+        </head>
+        <body>
+            <p>Registration required. Redirecting to onboarding...</p>
+            <script>
+                window.location.href = 'https://opteryx.app/onboard/#onboard_id=' + '{onboarding_id}';
+            </script>
+        </body>
+        </html>
+        """
+        return HTMLResponse(content=html_content)
+
+    base_url = "https://authenticate.opteryx.app"
+
+    # Create JWT access token
+    access_token, _ = create_access_token(client_id, base_url)
+
+    # Create refresh token
+    refresh_token_jwt, refresh_expires_in = await create_refresh_token(
+        username=client_id,
+        idp="github",
+        device_metadata={
+            "user_agent": request.headers.get("user-agent", ""),
+            "ip": request.client.host if request.client else "",
+        },
+    )
+
+    expires_at = int(
+        (
+            datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
+        ).timestamp()
+    )
+
+    if set_cookie:
+        response = JSONResponse({"okay": True})
+        response.set_cookie(
+            domain="opteryx.app",
+            key="opteryx_token",
+            value=access_token,
+            httponly=True,
+            secure=True,
+            samesite="lax",
+            expires=ACCESS_TOKEN_EXPIRATION_SECONDS,
+            path="/",
+        )
+        return response
+
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>Authentication Successful</title>
+        <meta charset="utf-8">
+    </head>
+    <body>
+        <p>Authentication successful. Redirecting...</p>
+        <script>
             window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
         </script>
     </body>
