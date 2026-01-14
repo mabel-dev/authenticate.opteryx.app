@@ -177,6 +177,11 @@ async def google_callback(
         },
     )
 
+    # Log token creation for debugging
+    from orso.logging import get_logger
+    logger = get_logger()
+    logger.info(f"Google OAuth: Created tokens for client_id={client_id}, access_token_length={len(access_token)}, refresh_token_length={len(refresh_token_jwt) if refresh_token_jwt else 0}")
+
     expires_at = int(
         (
             datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
