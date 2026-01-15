@@ -4,12 +4,12 @@ from fastapi import HTTPException
 from fastapi import Query
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from google.cloud.firestore_v1.base_query import FieldFilter
 from orso.logging import get_logger
 from pydantic import BaseModel
 
 from app import client_credentials
 from app.auth.refresh_tokens import rotate_refresh_token
+from app.policies import fetch_policies_for_principal
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
@@ -30,51 +30,7 @@ class TokenResponse(BaseModel):
     refresh_token: str | None = None
 
 
-def _fetch_policies_from_store(db, identity: str, scopes: list[str]) -> list[dict]:
-    """Fetch policies from policy store based on identity using collection groups.
-
-    Queries the access collection group across all workspaces for policies
-    matching the given identity.
-
-    Args:
-        db: Firestore client
-        identity: User identity/client_id
-        scopes: List of workspace scopes to restrict results to (optional filter)
-
-    Returns:
-        List of policy dictionaries with structure: {workspace, role, pattern, policy_id}
-    """
-    policies = []
-
-    try:
-        # Query the access collection group across all workspaces for this identity
-        access_query = db.collection_group("access").where(
-            filter=FieldFilter("principal", "==", identity)
-        )
-
-        for doc in access_query.stream():
-            policy_data = doc.to_dict() or {}
-
-            # Extract workspace from document path (format: workspaces/{workspace}/$policies/access/{doc_id})
-            path_parts = doc.reference.path.split("/")
-            workspace = path_parts[0] if len(path_parts) > 0 else None
-
-            # If scopes are provided, only include policies from those workspaces
-            if scopes and workspace not in scopes:
-                continue
-
-            policies.append(
-                {
-                    "workspace": workspace,
-                    "role": policy_data.get("role"),
-                    "pattern": policy_data.get("pattern"),
-                    "policy_id": doc.id,
-                }
-            )
-    except Exception as exc:
-        logger.error(f"Failed to fetch policies from store: {type(exc).__name__} {exc}")
-
-    return policies
+_fetch_policies_from_store = fetch_policies_for_principal
 
 
 @router.post("/token", response_model=TokenResponse)

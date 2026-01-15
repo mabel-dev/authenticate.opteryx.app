@@ -16,9 +16,8 @@ from fastapi.responses import ORJSONResponse
 from fastapi.responses import RedirectResponse
 from jose import jwt
 from orso.logging import get_logger
-from app.auth.refresh_tokens import revoke_refresh_token
-from app.keys import public_pem_for_date
 
+from app.auth.refresh_tokens import revoke_refresh_token
 from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
@@ -26,6 +25,7 @@ from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.keys import get_private_pem_for_date
 from app.keys import public_jwk_for_date
+from app.keys import public_pem_for_date
 from app.validation import validate_client_id
 from app.validation import validate_kid
 
@@ -471,7 +471,8 @@ async def logout(request: Request, next: Optional[str] = None):
                         logger.info(f"logout: revoked refresh token jti={jti} for user={username}")
                     except Exception:
                         logger.warning(
-                            f"logout: failed to revoke refresh token jti={jti} for user={username}")
+                            f"logout: failed to revoke refresh token jti={jti} for user={username}"
+                        )
         except Exception:
             logger.debug("logout: provided token is invalid or could not be parsed")
 

@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from orso.logging import get_logger
 
 from app import secret_store
+from app.policies import fetch_policies_for_principal
 
 if TYPE_CHECKING:  # pragma: no cover - import only for typing
     from google.cloud import firestore  # type: ignore
@@ -155,6 +156,16 @@ def create_access_token(
     if not private_pem:
         raise HTTPException(status_code=500, detail="signing key not available")
 
+    # Ensure policies are populated: if caller didn't supply policies, fetch from policy store
+    if policies is None:
+        try:
+            scopes = rec.get("scopes", []) if rec else []
+            db = _get_firestore_client()
+            policies = fetch_policies_for_principal(db=db, principal=client_id, scopes=scopes)
+        except Exception as exc:
+            logger.debug("create_access_token: failed to fetch policies: %s", exc)
+            policies = []
+
     exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
 
     payload = {
@@ -168,8 +179,8 @@ def create_access_token(
         "entitlement": ",".join(rec.get("entitlements", [])),
     }
 
-    # Add policies claim if provided
-    if policies is not None:
+    # Add policies claim if any
+    if policies:
         payload["policies"] = policies
 
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
@@ -177,7 +188,9 @@ def create_access_token(
 
 
 def create_user_access_token(
-    username: str, policies: Optional[list[list[str]]] = None, lifetime_seconds: int = ACCESS_TOKEN_EXPIRATION_SECONDS
+    username: str,
+    policies: Optional[list[list[str]]] = None,
+    lifetime_seconds: int = ACCESS_TOKEN_EXPIRATION_SECONDS,
 ) -> str:
     """Create a JWT access token for a username (for refresh flow).
 
