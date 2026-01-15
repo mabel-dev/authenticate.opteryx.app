@@ -219,6 +219,15 @@ def create_user_access_token(
     if not private_pem:
         raise HTTPException(status_code=500, detail="signing key not available")
 
+    # Ensure policies are populated for the user when not provided
+    if policies is None:
+        try:
+            db = _get_firestore_client()
+            policies = fetch_policies_for_principal(db=db, principal=username)
+        except Exception as exc:
+            logger.debug("create_user_access_token: failed to fetch policies: %s", exc)
+            policies = []
+
     payload = {
         "sub": username,
         "aud": "opteryx",
@@ -227,8 +236,8 @@ def create_user_access_token(
         "token_type": "access",
     }
 
-    # Add policies claim if provided
-    if policies is not None:
+    # Add policies claim if any
+    if policies:
         payload["policies"] = policies
 
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})

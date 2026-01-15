@@ -18,11 +18,14 @@ from jose import jwt
 from orso.logging import get_logger
 
 from app.auth.refresh_tokens import revoke_refresh_token
+from app.auth.refresh_tokens import create_oauth_refresh_token
 from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import _get_firestore_client
+from app.core import create_access_token
+from app.core import create_user_access_token
 from app.keys import get_private_pem_for_date
 from app.keys import public_jwk_for_date
 from app.keys import public_pem_for_date
@@ -99,7 +102,7 @@ def authorize(
 
 
 @router.post("/oauth/token")
-def oauth_token(
+async def oauth_token(
     request: Request,
     response: Response,
     grant_type: str = Form(...),
@@ -193,30 +196,17 @@ def oauth_token(
         except Exception:
             pass
 
-        # Issue a new access token
-        now = datetime.now(timezone.utc)
-        exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
-        use_date = now.date()
-        kid = use_date.strftime("%Y%m%d")
-        private_pem = get_private_pem_for_date(kid)
-        if not private_pem:
-            raise HTTPException(status_code=500, detail="signing key not available")
+        # Issue a new access token via central creators
+        sub = data.get("sub", rec.get("client_id"))
+        if sub and sub == client_id_from_token:
+            token_str, _kid = create_access_token(
+                client_id=client_id_from_token, base_url="https://authenticate.opteryx.app"
+            )
+        else:
+            token_str = create_user_access_token(username=sub)
 
-        # Always use authenticate.opteryx.app as the issuer, not request.base_url
-        base_url = "https://authenticate.opteryx.app"
-
-        payload = {
-            "sub": data.get("sub", rec.get("client_id")),
-            # Use authenticate.opteryx.app as the issuer so the token is consistent
-            "iss": base_url,
-            "aud": os.environ.get("DATA_AUDIENCE", "opteryx-api"),
-            "iat": int(now.timestamp()),
-            "exp": int(exp.timestamp()),
-            "scope": data.get("scope", ""),
-        }
-        token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
         return {
-            "access_token": token,
+            "access_token": token_str,
             "token_type": "bearer",
             "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
             "refresh_token": refresh_token,
@@ -274,41 +264,15 @@ def oauth_token(
         # Mark code as used
         doc.reference.update({"used": True})  # type: ignore
 
-        # Build token response same as refresh grant
+        # Build token response using central minting functions
+        # Treat the authorization code subject as the party to create an access token for
+        sub = data.get("client_id")
+        token_str, _kid = create_access_token(client_id=data.get("client_id"), base_url="https://authenticate.opteryx.app")
+
+        # Create oauth refresh token via helper (persisted to oauth_refresh_tokens)
         now = datetime.now(timezone.utc)
-        exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
-        use_date = now.date()
-        kid = use_date.strftime("%Y%m%d")
-        private_pem = get_private_pem_for_date(kid)
-        if not private_pem:
-            raise HTTPException(status_code=500, detail="signing key not available")
-
-        base_url = "https://authenticate.opteryx.app"
-        payload = {
-            "sub": data.get("client_id"),
-            "iss": base_url,
-            "aud": os.environ.get("DATA_AUDIENCE", "opteryx-api"),
-            "iat": int(now.timestamp()),
-            "exp": int(exp.timestamp()),
-            "scope": data.get("scope", ""),
-        }
-        token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
-
-        # Create refresh token and persist
-        import secrets
-
-        refresh_token = secrets.token_urlsafe(64)
-        refresh_expires = now + timedelta(days=30)
-        db.collection("oauth_refresh_tokens").document(refresh_token).set(
-            {
-                "refresh_token": refresh_token,
-                "sub": payload.get("sub"),
-                "client_id": data.get("client_id"),
-                "scope": data.get("scope", ""),
-                "created_at": now,
-                "expires_at": refresh_expires,
-                "revoked": False,
-            }
+        refresh_token, refresh_expires = await create_oauth_refresh_token(
+            sub=sub, client_id=data.get("client_id"), scope=data.get("scope", ""), now=now
         )
 
         # Set refresh token cookie for browser clients
@@ -322,7 +286,7 @@ def oauth_token(
             path="/",
         )
         return {
-            "access_token": token,
+            "access_token": token_str,
             "token_type": "bearer",
             "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
             "refresh_token": refresh_token,

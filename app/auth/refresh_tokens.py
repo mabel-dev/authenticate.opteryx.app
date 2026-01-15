@@ -89,6 +89,38 @@ async def create_refresh_token(
     return token, expires_in
 
 
+async def create_oauth_refresh_token(
+    sub: str, client_id: str, scope: str, now: Optional[datetime.datetime] = None
+) -> tuple[str, datetime.datetime]:
+    """Create an OAuth-style refresh token (opaque) and persist to `oauth_refresh_tokens`.
+
+    This mirrors the previous inline behavior in `app/routes/oauth.py` so all oauth refresh
+    tokens are minted in one place.
+    Returns (refresh_token, expires_at)
+    """
+    import secrets
+
+    now = now or _now()
+    expires = now + datetime.timedelta(days=30)
+
+    refresh_token = secrets.token_urlsafe(64)
+
+    db = _get_firestore_client()
+    db.collection("oauth_refresh_tokens").document(refresh_token).set(
+        {
+            "refresh_token": refresh_token,
+            "sub": sub,
+            "client_id": client_id,
+            "scope": scope or "",
+            "created_at": now,
+            "expires_at": expires,
+            "revoked": False,
+        }
+    )
+
+    return refresh_token, expires
+
+
 async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     """Exchange a refresh token for a new one (atomic rotation with sequence check).
 
