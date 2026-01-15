@@ -101,13 +101,13 @@ def oauth_token(
     request: Request,
     response: Response,
     grant_type: str = Form(...),
-    _code: Optional[str] = Form(None),
-    _redirect_uri: Optional[str] = Form(None),
+    code: Optional[str] = Form(None),
+    redirect_uri: Optional[str] = Form(None),
     client_id: Optional[str] = Form(None),
     client_secret: Optional[str] = Form(None),
     refresh_token: Optional[str] = Form(None),
-    _code_verifier: Optional[str] = Form(None),
-    _scope: Optional[str] = Form(None),
+    code_verifier: Optional[str] = Form(None),
+    scope: Optional[str] = Form(None),
 ):
     # Support refresh_token grant; authorization_code still unimplemented
     if grant_type == "refresh_token":
@@ -222,12 +222,12 @@ def oauth_token(
 
     if grant_type == "authorization_code":
         # Validate input
-        if not _code or not _redirect_uri:
+        if not code or not redirect_uri:
             raise HTTPException(status_code=400, detail="missing code or redirect_uri")
 
         # Look up code record in Firestore
         db = _get_firestore_client()
-        doc = db.collection("oauth_authorization_codes").document(_code).get()
+        doc = db.collection("oauth_authorization_codes").document(code).get()
         if not getattr(doc, "exists", False):
             raise HTTPException(status_code=400, detail="invalid_code")
         data = doc.to_dict()
@@ -248,11 +248,11 @@ def oauth_token(
             pass
 
         # Validate redirect_uri
-        if data.get("redirect_uri") != _redirect_uri:
+        if data.get("redirect_uri") != redirect_uri:
             raise HTTPException(status_code=400, detail="redirect_uri_mismatch")
 
         # Validate PKCE: code_verifier must match code_challenge
-        if not _code_verifier:
+        if not code_verifier:
             raise HTTPException(status_code=400, detail="code_verifier required")
         code_challenge = data.get("code_challenge")
         method = data.get("code_challenge_method") or "S256"
@@ -260,13 +260,13 @@ def oauth_token(
         import hashlib
 
         if method.upper() == "S256":
-            digest = hashlib.sha256(_code_verifier.encode()).digest()
+            digest = hashlib.sha256(code_verifier.encode()).digest()
             calc = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
             if calc != code_challenge:
                 raise HTTPException(status_code=400, detail="invalid_code_verifier")
         else:
             # plain
-            if _code_verifier != code_challenge:
+            if code_verifier != code_challenge:
                 raise HTTPException(status_code=400, detail="invalid_code_verifier")
 
         # Mark code as used
@@ -330,7 +330,7 @@ def oauth_token(
 
 
 @router.post("/oauth/introspect")
-def introspect(token: str = Form(...), _token_type_hint: Optional[str] = Form(None)):
+def introspect(token: str = Form(...), token_type_hint: Optional[str] = Form(None)):
     # Try to decode and verify as an access token JWT (RS256). If valid, return active plus claims
     try:
         header = jwt.get_unverified_header(token)
@@ -368,7 +368,7 @@ def introspect(token: str = Form(...), _token_type_hint: Optional[str] = Form(No
 
 
 @router.post("/oauth/revoke")
-def revoke(token: str = Form(...), _token_type_hint: Optional[str] = Form(None)):
+def revoke(token: str = Form(...), token_type_hint: Optional[str] = Form(None)):
     # If the token appears to be a refresh token, mark it revoked in Firestore
     db = _get_firestore_client()
     # Try to find a refresh token entry by the token string

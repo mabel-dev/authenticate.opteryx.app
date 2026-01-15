@@ -10,9 +10,9 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from fastapi.testclient import TestClient
-from app.main import app
+from app.main import service
 
-client = TestClient(app)
+client = TestClient(service)
 
 
 def test_token_updates_last_authenticated(monkeypatch):

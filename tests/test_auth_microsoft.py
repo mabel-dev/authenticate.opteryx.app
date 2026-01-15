@@ -13,9 +13,9 @@ if ROOT not in sys.path:
 from fastapi.testclient import TestClient
 import requests
 
-from app.main import app
+from app.main import service
 
-client = TestClient(app)
+client = TestClient(service)
 
 
 def test_microsoft_authorize_redirect():
