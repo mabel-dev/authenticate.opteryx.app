@@ -19,8 +19,7 @@ logger = get_logger()
 
 _PH = PasswordHasher()
 
-ACCESS_TOKEN_EXPIRATION_HOURS = 7
-ACCESS_TOKEN_EXPIRATION_MINUTES = ACCESS_TOKEN_EXPIRATION_HOURS * 60
+ACCESS_TOKEN_EXPIRATION_MINUTES = 1
 ACCESS_TOKEN_EXPIRATION_SECONDS = ACCESS_TOKEN_EXPIRATION_MINUTES * 60
 
 
@@ -178,7 +177,7 @@ def create_access_token(
 
 
 def create_user_access_token(
-    username: str, policies: Optional[list[list[str]]] = None, lifetime_seconds: int = 300
+    username: str, policies: Optional[list[list[str]]] = None, lifetime_seconds: int = ACCESS_TOKEN_EXPIRATION_SECONDS
 ) -> str:
     """Create a JWT access token for a username (for refresh flow).
 
