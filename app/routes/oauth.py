@@ -16,6 +16,8 @@ from fastapi.responses import ORJSONResponse
 from fastapi.responses import RedirectResponse
 from jose import jwt
 from orso.logging import get_logger
+from app.auth.refresh_tokens import revoke_refresh_token
+from app.keys import public_pem_for_date
 
 from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
@@ -440,12 +442,44 @@ def userinfo(authorization: Optional[str] = Header(None)):
                     "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The access token expired"'
                 },
             )
-        else:
-            raise HTTPException(
-                status_code=401,
-                detail="authentication failed",
-                headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
-            )
+
+        raise HTTPException(status_code=401, detail="authentication failed")
+
+
+@router.get("/logout")
+async def logout(request: Request, next: Optional[str] = None):
+    """Logout: revoke refresh token (if present), clear cookies, and redirect.
+
+    Looks for refresh token in the `opteryx_refresh` cookie or `token` query param.
+    """
+    # Determine redirect target
+    target = next or "https://opteryx.app/"
+
+    token = request.cookies.get("opteryx_refresh") or request.query_params.get("token")
+    if token:
+        try:
+            header = jwt.get_unverified_header(token)
+            kid = header.get("kid")
+            pub_pem = public_pem_for_date(kid)
+            if pub_pem:
+                payload = jwt.decode(token, pub_pem, algorithms=["RS256"], audience="opteryx")
+                username = payload.get("sub")
+                jti = payload.get("jti")
+                if username and jti:
+                    try:
+                        await revoke_refresh_token(username, jti)
+                        logger.info(f"logout: revoked refresh token jti={jti} for user={username}")
+                    except Exception:
+                        logger.warning(
+                            f"logout: failed to revoke refresh token jti={jti} for user={username}")
+        except Exception:
+            logger.debug("logout: provided token is invalid or could not be parsed")
+
+    response = RedirectResponse(target, status_code=302)
+    # Clear cookies set by this service
+    response.delete_cookie(key="opteryx_refresh", domain="opteryx.app", path="/")
+    response.delete_cookie(key="opteryx_token", domain="opteryx.app", path="/")
+    return response
 
 
 def _well_known_metadata(base: str) -> Dict[str, Any]:
