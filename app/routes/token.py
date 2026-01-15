@@ -9,13 +9,13 @@ from pydantic import BaseModel
 
 from app import client_credentials
 from app.auth.refresh_tokens import rotate_refresh_token
-from app.policies import fetch_policies_for_principal
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.core import create_access_token
 from app.core import create_user_access_token
+from app.policies import fetch_policies_for_principal
 from app.validation import validate_client_id
 
 logger = get_logger()

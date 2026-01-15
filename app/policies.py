@@ -10,13 +10,15 @@ def fetch_policies_for_principal(db=None, principal: str = None) -> List[list]:
     """
     if db is None:
         # Import locally to avoid circular import with app.core
-        from app.core import _get_firestore_client
+        from app.core import _get_firestore_catalogs_client
 
-        db = _get_firestore_client()
+        db = _get_firestore_catalogs_client()
 
     policies: list[list] = []
     try:
-        q = db.collection_group("access").where("principal", "==", principal)
+        from google.cloud.firestore import FieldFilter
+
+        q = db.collection_group("access").where(filter=FieldFilter("principal", "==", principal))
         for doc in q.stream():
             policy_data = doc.to_dict() or {}
             pattern = policy_data.get("pattern")

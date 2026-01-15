@@ -67,6 +67,7 @@ def _detect_project() -> Optional[str]:
 _CLIENT_CACHE: dict = {}
 _CLIENT_CACHE_TTL = int(os.environ.get("CLIENT_CACHE_TTL", "60"))
 _FIRESTORE_CLIENT: Optional["firestore.Client"] = None
+_FIRESTORE_CATALOGS_CLIENT: Optional["firestore.Client"] = None
 
 
 @lru_cache(maxsize=1)
@@ -82,6 +83,25 @@ def _get_firestore_client():
     logger.info(f"_get_firestore_client: resolved GCP project={project}")
     _FIRESTORE_CLIENT = firestore.Client(project=project) if project else firestore.Client()
     return _FIRESTORE_CLIENT
+
+
+@lru_cache(maxsize=1)
+def _get_firestore_catalogs_client():
+    """Return a cached Firestore client for the 'catalogs' database."""
+    global _FIRESTORE_CATALOGS_CLIENT
+    if _FIRESTORE_CATALOGS_CLIENT is not None:
+        return _FIRESTORE_CATALOGS_CLIENT
+
+    from google.cloud import firestore  # type: ignore
+
+    project = _detect_project()
+    logger.info(f"_get_firestore_catalogs_client: resolved GCP project={project}")
+    _FIRESTORE_CATALOGS_CLIENT = (
+        firestore.Client(project=project, database="catalogs")
+        if project
+        else firestore.Client(database="catalogs")
+    )
+    return _FIRESTORE_CATALOGS_CLIENT
 
 
 def _get_client_record(client_id: str) -> Optional[dict]:
@@ -159,7 +179,7 @@ def create_access_token(
     # Ensure policies are populated: if caller didn't supply policies, fetch from policy store
     if policies is None:
         try:
-            db = _get_firestore_client()
+            db = _get_firestore_catalogs_client()
             policies = fetch_policies_for_principal(db=db, principal=client_id)
             if not policies:
                 logger.info(f"create_access_token: no policies found for principal={client_id}")
@@ -220,12 +240,10 @@ def create_user_access_token(
     # Ensure policies are populated for the user when not provided
     if policies is None:
         try:
-            db = _get_firestore_client()
+            db = _get_firestore_catalogs_client()
             policies = fetch_policies_for_principal(db=db, principal=username)
             if not policies:
-                logger.info(
-                    f"create_user_access_token: no policies found for principal={username}"
-                )
+                logger.info(f"create_user_access_token: no policies found for principal={username}")
         except Exception as exc:
             logger.warning(f"create_user_access_token: failed to fetch policies: {exc}")
             policies = []
@@ -247,6 +265,7 @@ __all__ = [
     "_check_client_secret_hash",
     "_get_client_record",
     "_get_firestore_client",
+    "_get_firestore_catalogs_client",
     "_detect_project",
     "create_access_token",
     "create_user_access_token",

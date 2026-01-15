@@ -17,8 +17,8 @@ from fastapi.responses import RedirectResponse
 from jose import jwt
 from orso.logging import get_logger
 
-from app.auth.refresh_tokens import revoke_refresh_token
 from app.auth.refresh_tokens import create_oauth_refresh_token
+from app.auth.refresh_tokens import revoke_refresh_token
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
@@ -130,9 +130,7 @@ async def oauth_token(
             .stream()
         )
         if not docs:
-            logger.warning(
-                f"OAuth token failed: refresh token not found - client_id: {client_id}"
-            )
+            logger.warning(f"OAuth token failed: refresh token not found - client_id: {client_id}")
             raise HTTPException(status_code=401, detail="authentication failed")
         doc = docs[0]
         data = doc.to_dict()
@@ -265,7 +263,9 @@ async def oauth_token(
         # Build token response using central minting functions
         # Treat the authorization code subject as the party to create an access token for
         sub = data.get("client_id")
-        token_str, _kid = create_access_token(client_id=data.get("client_id"), base_url="https://authenticate.opteryx.app")
+        token_str, _kid = create_access_token(
+            client_id=data.get("client_id"), base_url="https://authenticate.opteryx.app"
+        )
 
         # Create oauth refresh token via helper (persisted to oauth_refresh_tokens)
         now = datetime.now(timezone.utc)
