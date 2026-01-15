@@ -9,25 +9,222 @@ This service is focused on authentication activities. Registration of new client
 This service is responsible for:
 - Validating client credentials
 - Issuing JWT access tokens
-- Managing OAuth flows
+- Managing OAuth flows (PKCE, client credentials)
 - Password resets
 - Session management
 - Key rotation
+- Personal Access Token (PAT) management for machine clients
 
 For client registration, see the `register.opteryx` service.
 
-Structure
+## Table of Contents
+
+- [User Journeys](#user-journeys)
+  - [Machine-to-Machine Authentication](#machine-to-machine-authentication)
+  - [Browser/SPA Authentication](#browserspa-authentication)
+  - [Token Refresh](#token-refresh)
+- [API Overview](#api-overview)
+- [Local Development](#local-development)
+- [Detailed API Reference](#detailed-api-reference)
+- [Security](#security)
+
+---
+
+## User Journeys
+
+### Machine-to-Machine Authentication
+
+**Creating Client Credentials (PATs)**
+
+Personal Access Tokens (PATs) are secrets that allow machine clients (scripts, services, CI/CD pipelines) to authenticate without user interaction.
+
+```mermaid
+sequenceDiagram
+    participant Admin as Admin/User
+    participant Auth as Auth Service
+    participant Firestore as Firestore DB
+    
+    Admin->>Auth: POST /clients/{client_id}/credentials
+    Note over Admin,Auth: {type: "interactive", expires_in_days: 90, scopes: [...]}
+    Auth->>Auth: Generate random secret (32 bytes)
+    Auth->>Auth: Hash secret with Argon2
+    Auth->>Firestore: Store credential metadata + hash
+    Firestore-->>Auth: Credential created
+    Auth-->>Admin: Return {credential_id, secret}
+    Note over Auth,Admin: ⚠️ Secret shown only once!
+```
+
+**Steps:**
+
+1. **Create a credential** by calling `POST /clients/{client_id}/credentials`:
+   ```bash
+   curl -X POST https://authenticate.opteryx.app/clients/my-client/credentials \
+     -H "Content-Type: application/json" \
+     -d '{
+       "type": "interactive",
+       "expires_in_days": 90,
+       "scopes": []
+     }'
+   ```
+
+2. **Save the secret** — it's only shown once in the response:
+   ```json
+   {
+     "client_id": "my-client",
+     "credential_id": "abc-123-def",
+     "secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "expires_in_days": 90
+   }
+   ```
+
+3. **Store securely** — save the `credential_id` and `secret` in a secure location (environment variables, secrets manager, etc.)
+
+**Using Client Credentials**
+
+```mermaid
+sequenceDiagram
+    participant Client as Machine Client
+    participant Auth as Auth Service
+    participant Firestore as Firestore DB
+    participant API as Protected API
+    
+    Client->>Auth: POST /token (client_credentials grant)
+    Note over Client,Auth: client_id + client_secret
+    Auth->>Firestore: Lookup credential by client_id
+    Auth->>Auth: Verify secret hash with Argon2
+    Auth->>Firestore: Update last_used_at timestamp
+    Auth->>Auth: Mint access token (5 min lifetime)
+    Auth-->>Client: Return access_token
+    Client->>API: Request with Authorization: Bearer {token}
+    API->>API: Validate JWT signature & expiry
+    API-->>Client: Protected resource
+```
+
+**Steps:**
+
+1. **Obtain access token** using client credentials:
+   ```bash
+   curl -X POST https://authenticate.opteryx.app/token \
+     -H "Content-Type: application/x-www-form-urlencoded" \
+     -d "grant_type=client_credentials&client_id=my-client&client_secret=xxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ```
+
+2. **Response** contains a short-lived access token:
+   ```json
+   {
+     "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+     "token_type": "bearer",
+     "expires_in": 300
+   }
+   ```
+
+3. **Use the token** in API requests:
+   ```bash
+   curl https://api.opteryx.app/resource \
+     -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."
+   ```
+
+**Managing Credentials**
+
+- **List credentials**: `GET /clients/{client_id}/credentials` — shows all active credentials (without secrets)
+- **Revoke credential**: `DELETE /clients/{client_id}/credentials/{credential_id}` — immediately revokes access
+
+```bash
+# List all credentials for a client
+curl https://authenticate.opteryx.app/clients/my-client/credentials
+
+# Revoke a specific credential
+curl -X DELETE https://authenticate.opteryx.app/clients/my-client/credentials/abc-123-def
+```
+
+---
+
+### Browser/SPA Authentication
+
+Browser-based applications use the **Authorization Code + PKCE** flow to authenticate users securely without exposing secrets.
+
+```mermaid
+sequenceDiagram
+    participant Browser as Browser/SPA
+    participant Auth as Auth Service
+    participant Firestore as Firestore DB
+    participant IDP as Identity Provider (Google/MS)
+    
+    Browser->>Browser: Generate code_verifier + code_challenge
+    Browser->>Auth: GET /oauth/authorize?response_type=code&...
+    Note over Browser,Auth: Includes code_challenge (PKCE)
+    Auth->>IDP: Redirect to IDP login
+    IDP-->>Browser: User authenticates
+    Browser->>Auth: Redirect back with authorization code
+    Auth->>Firestore: Store auth code + code_challenge
+    Auth-->>Browser: Redirect to client with code
+    Browser->>Auth: POST /oauth/token (authorization_code grant)
+    Note over Browser,Auth: Includes code + code_verifier
+    Auth->>Firestore: Verify code, code_challenge matches verifier
+    Auth->>Firestore: Store refresh token (28 day lifetime)
+    Auth->>Auth: Mint access token (5 min) + refresh token
+    Auth-->>Browser: Set HttpOnly cookie + return tokens
+    Note over Browser: Store access token in memory only
+```
+
+**Key Points:**
+
+- **PKCE** (Proof Key for Code Exchange) is required for public clients
+- **Refresh tokens** are stored as `HttpOnly` cookies (`opteryx_refresh`)
+- **Access tokens** have a 5-minute lifetime and should be stored in memory only
+- When the access token expires, use the refresh token to get a new one
+
+---
+
+### Token Refresh
+
+```mermaid
+sequenceDiagram
+    participant Client as Browser/Client
+    participant Auth as Auth Service
+    participant Firestore as Firestore DB
+    
+    Note over Client: Access token expires
+    Client->>Auth: POST /token (refresh_token grant)
+    Note over Client,Auth: Includes refresh_token
+    Auth->>Auth: Decode & verify refresh token JWT
+    Auth->>Firestore: Lookup refresh token by JTI
+    Auth->>Auth: Validate sequence number (reuse detection)
+    Auth->>Firestore: Increment sequence atomically
+    Auth->>Auth: Mint new refresh token (seq+1)
+    Auth->>Auth: Mint new access token (5 min)
+    Auth->>Firestore: Update refresh token doc
+    Auth-->>Client: Return both new tokens
+    Note over Client: Use new access token, store new refresh token
+```
+
+**Refresh Token Rotation:**
+
+- Each refresh generates a **new refresh token** with an incremented sequence number
+- The old refresh token becomes invalid
+- If a token is reused (sequence mismatch), it indicates compromise — all tokens for that user are revoked
+
+---
+
+## Project Structure
+
 - `app/main.py` — minimal FastAPI app entrypoint (wires middleware and routers)
 - `app/core.py` — shared utilities (client cache, Firestore helper, hashing methods)
-- `app/routes/` — HTTP routes grouped by concern (`token`, `admin`, `health`, `keys`)
-- `app/middleware/` — custom middleware (`audit`, `rate_limit`)
+- `app/routes/` — HTTP routes grouped by concern (`token`, `credentials`, `oauth`, `admin`, `health`, `keys`)
+- `app/middleware/` — custom middleware (`audit`, `rate_limit`, `cors`)
 - `app/adapters/` — adapters for external services (Firestore)
 - `app/keys.py`, `app/secret_store.py` — key rotation and secret storage
+- `app/client_credentials.py` — PAT management with Argon2 hashing
+- `app/auth/` — authentication managers, models, and strategies
 - `cloudbuild/` — Cloud Build configuration and scripts
 
-Local dev
-- Use virtualenv (helper script) and install dependencies from `pyproject.toml`.
-- Start the app locally with the helper script:
+---
+
+## Local Development
+
+Use virtualenv (helper script) and install dependencies from `pyproject.toml`.
+Start the app locally with the helper script:
+
 
 ```bash
 # Create and activate a Python virtual environment and install the package (from the repository root):
@@ -42,10 +239,9 @@ pip install -e .
 ./scripts/run.sh
 ```
 
-Note: The project now uses the `app` package name as canonical. Imports should use `app.*`.
+**Note:** The project now uses the `app` package name as canonical. Imports should use `app.*`.
 
-Common pitfall
-- If you try to run `pip install ./app` (or similar) from the repo root or another location, you'll get an error like:
+**Common pitfall:** If you try to run `pip install ./app` (or similar) from the repo root or another location, you'll get an error like:
 
 ```text
 Invalid requirement: './app'
@@ -54,110 +250,229 @@ Expected package name at the start of dependency specifier
 
 This happens because `./app` is a Python package directory that does not contain a `pyproject.toml` or `setup.py` itself; install the project from the repository root with `pip install -e .` instead. The helper script `./scripts/venv.sh` checks for `pyproject.toml` and will warn you if you run the script from the wrong directory.
 
-Build
-- The `cloudbuild/` folder contains a basic `cloudbuild.yaml`. Cloud Build will build and push the Docker image using GCR.
+**Build:** The `cloudbuild/` folder contains a basic `cloudbuild.yaml`. Cloud Build will build and push the Docker image using GCR.
+
+---
+
 
 ## API Overview
 
-End Point            | GET | POST | PATCH | DELETE
--------------------- | --- | ---- | ----- | ------
-`/health`            | Read Health | - | - | -
-`/jwks`              | Read JWKS | - | - | -
-`/token`             | - | Create Token | - | -
-`/keys/ensure`       | - | Ensure Key | - | -
-`/oauth/authorize`   | Read Authorization | - | - | -
-`/oauth/token`       | - | Exchange Token | - | -
-`/admin/*`           | Read Admin | Create Admin | Update Admin | Delete Admin
+End Point                                      | GET | POST | PATCH | DELETE
+---------------------------------------------- | --- | ---- | ----- | ------
+`/health`                                      | Health Check | - | - | -
+`/jwks`                                        | Read JWKS | - | - | -
+`/token`                                       | - | Token Endpoint (all grants) | - | -
+`/oauth/authorize`                             | Start OAuth Flow | - | - | -
+`/oauth/token`                                 | - | Exchange Auth Code | - | -
+`/auth/google/authorize`                       | Initiate Google OAuth | - | - | -
+`/auth/google/callback`                        | Google OAuth Callback | - | - | -
+`/auth/github/authorize`                       | Initiate GitHub OAuth | - | - | -
+`/auth/github/callback`                        | GitHub OAuth Callback | - | - | -
+`/auth/microsoft/authorize`                    | Initiate Microsoft OAuth | - | - | -
+`/auth/microsoft/callback`                     | Microsoft OAuth Callback | - | - | -
+`/clients/{client_id}/credentials`             | List Credentials | Create PAT | - | -
+`/clients/{client_id}/credentials/{cred_id}`   | - | - | - | Revoke PAT
+`/keys/ensure`                                 | - | Ensure Key Exists | - | -
+`/admin/*`                                     | Admin Operations | Create | Update | Delete
 
 ---
 
-## Request Fulfillment
+## Detailed API Reference
 
-**I want to retrieve the JWKS used to validate tokens** ✅
+### Client Credentials Management
 
-    [GET]       /jwks
+#### Create PAT (Personal Access Token)
 
-**I want to obtain an access token using client credentials** 🔐
+**Request:**
+```
+[POST] /clients/{client_id}/credentials
+Content-Type: application/json
+```
 
-    [POST]      /token
-    Content-Type: application/x-www-form-urlencoded
-
-Form body example:
-
-    grant_type=client_credentials&client_id={client_id}&client_secret={secret}&scope={scopes}
-
----
-
-## Definitions
-
-### Create Token
-
-#### Request
-
-~~~
-[POST] https://authenticate.opteryx.app/token
-Content-Type: application/x-www-form-urlencoded
-~~~
-
-*Form Parameters*
-
-Name | Type | Optional | Notes
----- | ---- | ---- | ----
-grant_type | string | no | 'client_credentials', 'authorization_code', 'refresh_token'
-client_id | string | no (confidential clients) | client identifier
-client_secret | string | yes (for confidential clients) | required for confidential clients using client_secret
-code_verifier | string | yes | used for PKCE (authorization_code flow)
-scope | string | yes | space-separated scopes
-
-#### Response
-
-*JSON Body*
-
-~~~json
+**Body:**
+```json
 {
-  "access_token": "string",
-  "token_type": "Bearer",
-  "expires_in": 3600,
-  "refresh_token": "string (optional)",
-  "scope": "string"
+  "type": "interactive",
+  "expires_in_days": 90,
+  "scopes": []
 }
-~~~
+```
 
-Name | Type | Optional | Notes
----- | ---- | ---- | ----
-access_token | string | no | the issued access token
-token_type | string | no | typically 'Bearer'
-expires_in | integer | no | lifetime in seconds
-refresh_token | string | yes | refresh token when applicable
-scope | string | yes | granted scopes
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| type | string | no | Credential type: "interactive" (auto-generated ID) or custom name |
+| expires_in_days | integer | no | Days until expiry (1-90, default: 90) |
+| scopes | array[string] | no | List of allowed scopes |
 
-*Response Codes*
+**Response (200 OK):**
+```json
+{
+  "client_id": "my-client",
+  "credential_id": "abc-123-def",
+  "secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "expires_in_days": 90
+}
+```
 
-200 - OK
-400 - Bad Request (invalid_request, invalid_grant)
-401 - Unauthorized (invalid_client)
-429 - Too Many Requests
+⚠️ **The secret is shown only once!** Store it securely.
 
 ---
 
-### Get JWKS
+#### List Credentials
 
-#### Request
+**Request:**
+```
+[GET] /clients/{client_id}/credentials
+```
 
-~~~
-[GET] https://authenticate.opteryx.app/jwks
-~~~
+**Response (200 OK):**
+```json
+[
+  {
+    "credential_id": "abc-123-def",
+    "type": "interactive",
+    "created_at": "2026-01-15T10:00:00Z",
+    "expires_at": "2026-04-15T10:00:00Z",
+    "scopes": [],
+    "last_used_at": "2026-01-15T12:00:00Z"
+  }
+]
+```
 
-#### Response
+---
 
-*JSON Body*
+#### Revoke Credential
 
-~~~json
+**Request:**
+```
+[DELETE] /clients/{client_id}/credentials/{credential_id}
+```
+
+**Response (204 No Content):** Credential successfully revoked.
+
+---
+
+### Token Endpoint
+
+
+
+### Token Endpoint
+
+**Request:**
+```
+[POST] /token
+Content-Type: application/x-www-form-urlencoded
+```
+
+**Supported Grant Types:**
+
+1. **client_credentials** — Machine-to-machine authentication
+2. **refresh_token** — Refresh an expired access token
+3. **authorization_code** — Exchange authorization code for tokens (via `/oauth/token`)
+
+---
+
+#### Grant Type: client_credentials
+
+**Form Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| grant_type | string | yes | Must be "client_credentials" |
+| client_id | string | yes | Client identifier |
+| client_secret | string | yes | PAT secret or legacy client secret |
+
+**Example Request:**
+```bash
+curl -X POST https://authenticate.opteryx.app/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=client_credentials&client_id=my-client&client_secret=xxx"
+```
+
+**Response (200 OK):**
+```json
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "bearer",
+  "expires_in": 300
+}
+```
+
+---
+
+#### Grant Type: refresh_token
+
+**Form Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| grant_type | string | yes | Must be "refresh_token" |
+| refresh_token | string | yes | Valid refresh token |
+
+**Example Request:**
+```bash
+curl -X POST https://authenticate.opteryx.app/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=refresh_token&refresh_token=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9..."
+```
+
+**Response (200 OK):**
+```json
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refresh_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "bearer",
+  "expires_in": 300
+}
+```
+
+**Note:** A new refresh token is returned with each refresh (rotation).
+
+**Refresh Token Rotation Process (Atomic):**
+
+1. Decode refresh JWT and verify signature, expiry, and format
+2. Lookup `users/{username}/refresh-tokens/{jti}` document in Firestore
+3. **Validate sequence number**: If `seq` in JWT doesn't match `sequence-id` in document, token was reused (compromise)
+4. Check if document exists and is not expired; missing/deleted doc means revoked
+5. **Atomic update**: Increment `sequence-id` in the same document (Firestore transaction)
+6. Mint new refresh token with incremented sequence number (`seq+1`)
+7. Fetch user policies and embed in new access token
+8. Return both new access token and new refresh token
+
+**Reuse Detection:** If sequence mismatch detected (step 3), ALL refresh tokens for that user are deleted immediately to prevent further compromise.
+
+---
+
+**Error Responses:**
+
+| Status | Error Code | Description |
+|--------|-----------|-------------|
+| 400 | invalid_request | Missing or malformed parameters |
+| 401 | invalid_grant | Token expired, revoked, or reused |
+| 401 | invalid_client | Invalid client credentials |
+| 429 | - | Rate limit exceeded |
+
+**Headers (on 401):**
+```
+WWW-Authenticate: Bearer error="invalid_grant"
+```
+
+---
+
+### JWKS Endpoint
+
+**Request:**
+```
+[GET] /jwks
+```
+
+**Response (200 OK):**
+```json
 {
   "keys": [
     {
       "kty": "RSA",
-      "kid": "kid",
+      "kid": "2026-01-15",
       "use": "sig",
       "alg": "RS256",
       "n": "...",
@@ -165,114 +480,438 @@ scope | string | yes | granted scopes
     }
   ]
 }
-~~~
+```
 
-*Response Codes*
+**Description:** Returns the JSON Web Key Set used to verify JWT signatures. Keys are rotated daily.
 
-200 - OK
+---
 
+### OAuth Authorization Flow
 
-Security
-- Keys are stored in `app/secret_store.py` with either a filesystem fallback or GCP Secret Manager when `GCP_PROJECT` is set.
-- **Rate limiting** is enabled to prevent brute-force attacks (see `RATE_LIMITING_CORS.md`)
-- **CORS** is configurable via `CORS_ORIGINS` environment variable (see `RATE_LIMITING_CORS.md`)
-- **Argon2** password hashing with per-client salts for client secrets
-- **Audit logging** for all requests via middleware
+#### Start Authorization
 
-Browser-based authorization (PKCE)
-- The auth service also supports a basic Authorization Code + PKCE flow for browser-based and public clients:
-	- `GET /oauth/authorize` — clients redirect the browser here to obtain an authorization code. The endpoint requires `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, and `code_challenge_method` (S256 preferred).
-	- `POST /oauth/token` — exchange an authorization code for an access_token and a refresh_token. Public clients should exchange the code using `code_verifier` instead of a client secret.
-	- Refresh tokens are stored server-side and a cookie named `opteryx_refresh` is set on the `POST /oauth/token` response (HttpOnly, Secure, SameSite=Lax). Frontend apps can use the cookie to refresh access tokens by calling the token endpoint with `grant_type=refresh_token`.
+**Request:**
+```
+[GET] /oauth/authorize?response_type=code&client_id=...&redirect_uri=...&code_challenge=...&code_challenge_method=S256
+```
 
-Security considerations:
-- PKCE must be used for public clients; plain code_challenge may be accepted only for legacy clients.
-- Refresh tokens are set as HttpOnly cookies to avoid client-side JS access. Use HTTPS in production so cookies are marked Secure.
-- Do not use `client_credentials` from the browser, as it requires a client secret that cannot be kept safe in a public client.
+**Query Parameters:**
 
-Example browser PKCE client (JavaScript)
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| response_type | string | yes | Must be "code" |
+| client_id | string | yes | Client identifier |
+| redirect_uri | string | yes | Must match registered redirect URI |
+| code_challenge | string | yes | PKCE code challenge (SHA-256 hash) |
+| code_challenge_method | string | yes | Must be "S256" |
+| state | string | no | Optional state parameter for CSRF protection |
+| scope | string | no | Space-separated list of requested scopes |
+
+**Response:** Redirects to identity provider (Google/Microsoft) for authentication, then back to `redirect_uri` with authorization code.
+
+---
+
+#### Exchange Authorization Code
+
+**Request:**
+```
+[POST] /oauth/token
+Content-Type: application/x-www-form-urlencoded
+```
+
+**Form Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| grant_type | string | yes | Must be "authorization_code" |
+| code | string | yes | Authorization code from /oauth/authorize |
+| redirect_uri | string | yes | Must match original request |
+| client_id | string | yes | Client identifier |
+| code_verifier | string | yes | PKCE code verifier (plaintext) |
+
+**Response (200 OK):**
+```json
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refresh_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "bearer",
+  "expires_in": 300
+}
+```
+
+**Note:** Refresh token is also set as an `HttpOnly` cookie named `opteryx_refresh`.
+
+---
+
+### OAuth Provider Endpoints
+
+These endpoints handle OAuth flows with specific identity providers (Google, GitHub, Microsoft). They redirect users to the provider for authentication, then handle the callback to issue tokens.
+
+#### Google OAuth
+
+**Initiate Google Login:**
+```
+[GET] /auth/google/authorize
+```
+
+**Query Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| redirect_uri | string | yes | URL to redirect after authentication |
+| state | string | no | Optional state parameter for CSRF protection |
+
+**Response:** Redirects to Google's OAuth consent screen.
+
+**Callback:**
+```
+[GET] /auth/google/callback
+```
+
+Handles the callback from Google. If the user is registered, issues access and refresh tokens. If not registered, redirects to `https://register.opteryx.app/oauth-register` with email, provider, and account_id query parameters.
+
+---
+
+#### GitHub OAuth
+
+**Initiate GitHub Login:**
+```
+[GET] /auth/github/authorize
+```
+
+**Query Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| redirect_uri | string | yes | URL to redirect after authentication |
+| state | string | no | Optional state parameter for CSRF protection |
+
+**Response:** Redirects to GitHub's OAuth authorization page.
+
+**Callback:**
+```
+[GET] /auth/github/callback
+```
+
+Handles the callback from GitHub. If the user is registered, issues access and refresh tokens. If not registered, redirects to `https://register.opteryx.app/oauth-register` with email, provider, and account_id query parameters.
+
+---
+
+#### Microsoft OAuth
+
+**Initiate Microsoft Login:**
+```
+[GET] /auth/microsoft/authorize
+```
+
+**Query Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| redirect_uri | string | yes | URL to redirect after authentication |
+| state | string | no | Optional state parameter for CSRF protection |
+
+**Response:** Redirects to Microsoft's OAuth authorization page.
+
+**Callback:**
+```
+[GET] /auth/microsoft/callback
+```
+
+Handles the callback from Microsoft. If the user is registered, issues access and refresh tokens. If not registered, redirects to `https://register.opteryx.app/oauth-register` with email, provider, and account_id query parameters.
+
+**Note:** For unregistered users, all OAuth callbacks redirect to the registration service with:
+- `email` — User's email from the identity provider
+- `provider` — Identity provider name ("google", "github", "microsoft")
+- `account_id` — Provider-specific account identifier
+
+---
+
+## JWT Structure
+
+### Access Token
+
+**Header:**
+```json
+{
+  "alg": "RS256",
+  "kid": "2026-01-15",
+  "typ": "JWT"
+}
+```
+
+**Payload:**
+```json
+{
+  "sub": "username_or_client_id",
+  "iss": "https://authenticate.opteryx.app",
+  "aud": "opteryx",
+  "iat": 1736928000,
+  "exp": 1736928300,
+  "token_type": "access",
+  "policies": [["workspace:pattern", "role"]],
+  "scope": "read write"
+}
+```
+
+**Lifetime:** 5 minutes (300 seconds)
+
+**Policy Embedding:** The `policies` claim contains user permissions embedded at token issuance time. This enables **fast-path validation** without database lookups on every request. Resource servers can check permissions directly from the JWT, only falling back to the policy store if needed.
+
+---
+
+### Refresh Token
+
+**Header:**
+```json
+{
+  "alg": "RS256",
+  "kid": "2026-01-15",
+  "typ": "JWT"
+}
+```
+
+**Payload:**
+```json
+{
+  "sub": "username",
+  "iss": "https://authenticate.opteryx.app",
+  "aud": "opteryx",
+  "iat": 1736928000,
+  "exp": 1739347200,
+  "token_type": "refresh",
+  "jti": "uuid-token-id",
+  "seq": 1
+}
+```
+
+**Lifetime:** 28 days (2,419,200 seconds)
+
+**Key Claims:**
+- `jti` — Unique token identifier for tracking and revocation
+- `seq` — Sequence number for reuse detection (increments on each refresh)
+
+---
+
+## Data Model
+
+### Firestore Schema
+
+**Refresh Tokens:**
+```
+users/{username}/
+  refresh-tokens/{jti}/
+    - sequence-id: integer (incremented atomically on rotation)
+    - issued-at: timestamp
+    - expires-at: timestamp (28 days from issue)
+    - device-metadata: object (optional: user-agent, ip, etc.)
+    - idp: string ("google", "microsoft", or "credentials")
+```
+
+**Revocation:** Refresh tokens are revoked by deleting the document entirely (no flags).
+
+**Client Credentials:**
+```
+clients/{client_id}/
+  credentials/{cred_id}/
+    - type: string ("interactive" or custom name)
+    - secret_hash: string (Argon2 hashed)
+    - created_at: timestamp
+    - expires_at: timestamp (max 90 days from creation)
+    - scopes: array[string]
+    - last_used_at: timestamp (optional)
+```
+
+**Key Design Decisions:**
+- `jti` is a UUID for refresh tokens; `cred_id` is randomly generated for credentials
+- Sequence numbers are stored in the same document and incremented atomically
+- Deletion-based revocation simplifies logic and prevents flag-related bugs
+- Firestore TTL policy automatically purges expired tokens based on `expires-at`
+
+---
+
+## Security
+
+### Authentication & Authorization
+
+- **Argon2 Password Hashing**: All client secrets and PATs are hashed using Argon2id with secure defaults
+- **Short-lived Access Tokens**: 5-minute lifetime reduces exposure window
+- **Refresh Token Rotation**: New refresh token issued on each use; old token becomes invalid
+- **Reuse Detection**: Sequence numbers detect token replay attacks; all user tokens revoked on compromise
+- **PKCE Required**: Public clients must use PKCE for authorization code flow
+- **Rate Limiting**: Protects against brute-force attacks (10 req/min for `/token`, 30 req/min for admin)
+- **Audit Logging**: All requests logged via middleware for security monitoring
+
+### Key Management
+
+- **Daily Key Rotation**: Signing keys (`kid`) rotated daily
+- **JWKS Endpoint**: Public keys available at `/jwks` for token verification
+- **Secret Manager Integration**: Supports GCP Secret Manager or filesystem storage
+- **Extended Key Lifetime**: Keys kept for 29 days to support refresh token verification
+- **In-Memory Caching**: Signing keys cached for 1 hour; refreshed on demand if `kid` unknown
+
+### Security Checklist
+
+The following security measures are implemented or planned:
+
+- [x] **Atomic refresh transactions** — Firestore transactions prevent double-issue
+- [x] **Reuse detection** — Sequence numbers detect replay; all user tokens revoked on compromise
+- [x] **Short access token lifetime** — 5 minutes reduces exposure window
+- [x] **Refresh token rotation** — New `jti` on each use, old token invalidated
+- [ ] **Policy version mismatch handling** — Fallback to policy store if version stale
+- [x] **Rate limiting** — 10 req/min for `/token`, 30 req/min for admin endpoints
+- [x] **Key rotation + caching** — No outage on key update
+- [x] **OAuth-compliant error responses** — Correct status codes and `WWW-Authenticate` headers
+- [ ] **Client credentials secret rotation** — Track age, warn/fail if stale
+- [ ] **End-to-end tests** — login → refresh → reuse attack → forced re-auth
+
+### Cookie Security
+
+- **HttpOnly**: Refresh tokens stored in HttpOnly cookies (not accessible via JavaScript)
+- **Secure**: Cookies marked Secure in production (HTTPS only)
+- **SameSite=Lax**: Protects against CSRF attacks
+
+### CORS Configuration
+
+- Configurable via `CORS_ORIGINS` environment variable
+- See [RATE_LIMITING_CORS.md](./RATE_LIMITING_CORS.md) for detailed configuration
+
+### Best Practices
+
+**For Browser/SPA Clients:**
+- Store refresh tokens in HttpOnly cookies only
+- Store access tokens in memory (never localStorage)
+- Implement token refresh before expiry (check `exp - now < 30s`)
+- Use PKCE for all authorization flows
+- Coalesce concurrent refresh requests (queue pending API calls)
+- On 401, trigger single refresh and retry; if retry fails, force re-authentication
+
+**Token Refresh Interceptor Pattern (SPA):**
+```javascript
+// Check if token expires soon and refresh proactively
+function shouldRefresh(token) {
+  const payload = JSON.parse(atob(token.split('.')[1]));
+  const expiresIn = payload.exp - Math.floor(Date.now() / 1000);
+  return expiresIn < 30; // refresh if < 30s remaining
+}
+
+let refreshPromise = null;
+
+async function ensureFreshToken(currentToken) {
+  if (!shouldRefresh(currentToken)) return currentToken;
+  
+  // Coalesce: reuse in-flight refresh
+  if (refreshPromise) return refreshPromise;
+  
+  refreshPromise = fetch('/token', {
+    method: 'POST',
+    credentials: 'include', // send refresh cookie
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'grant_type=refresh_token'
+  })
+  .then(r => r.json())
+  .then(data => {
+    refreshPromise = null;
+    return data.access_token;
+  })
+  .catch(err => {
+    refreshPromise = null;
+    throw err;
+  });
+  
+  return refreshPromise;
+}
+
+// Use before every API request
+const token = await ensureFreshToken(currentAccessToken);
+fetch('/api/resource', {headers: {Authorization: `Bearer ${token}`}});
+```
+
+**For Machine Clients:**
+- Use client credentials grant with PATs
+- Store credentials in secure vaults (e.g., AWS Secrets Manager, HashiCorp Vault)
+- Cache access tokens in memory; refresh 30s before expiry
+- Rotate credentials every 90 days maximum
+- Monitor `last_used_at` timestamps for anomalies
+- Fail fast if credentials invalid (no user interaction needed)
+
+**General:**
+- Always use HTTPS in production
+- Monitor audit logs for suspicious activity
+- Revoke compromised credentials immediately
+- Use scoped tokens with minimal permissions
+
+---
+
+## PKCE Example (JavaScript)
 
 ```javascript
 // Generate a code_verifier and code_challenge
 function base64URLEncode(buffer) {
-	return btoa(String.fromCharCode(...new Uint8Array(buffer)))
-		.replace(/\+/g, '-')
-		.replace(/\//g, '_')
-		.replace(/=+$/, '');
+  return btoa(String.fromCharCode(...new Uint8Array(buffer)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
 }
 
 async function pkceChallengeFromVerifier(verifier) {
-	const encoder = new TextEncoder();
-	const data = encoder.encode(verifier);
-	const digest = await crypto.subtle.digest('SHA-256', data);
-	return base64URLEncode(digest);
+  const encoder = new TextEncoder();
+  const data = encoder.encode(verifier);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return base64URLEncode(digest);
 }
 
 // 1. Generate verifier + challenge, then redirect to authorize endpoint:
-const verifier = [...crypto.getRandomValues(new Uint8Array(64))].map(x => String.fromCharCode(x)).join('').slice(0,64);
+const verifier = [...crypto.getRandomValues(new Uint8Array(64))]
+  .map(x => String.fromCharCode(x)).join('').slice(0,64);
 const challenge = await pkceChallengeFromVerifier(verifier);
 localStorage.setItem('pkce_verifier', verifier);
-window.location = `https://authenticate.example/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256`;
+
+const authUrl = new URL('https://authenticate.opteryx.app/oauth/authorize');
+authUrl.searchParams.append('response_type', 'code');
+authUrl.searchParams.append('client_id', clientId);
+authUrl.searchParams.append('redirect_uri', redirectUri);
+authUrl.searchParams.append('code_challenge', challenge);
+authUrl.searchParams.append('code_challenge_method', 'S256');
+window.location = authUrl.toString();
 
 // 2. At your redirect_uri: exchange code for tokens
 const code = new URLSearchParams(window.location.search).get('code');
 const verifierStored = localStorage.getItem('pkce_verifier');
-const resp = await fetch('https://authenticate.example/oauth/token', {
-	method: 'POST',
-	credentials: 'include', // include cookies for refresh token
-	headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-	body: new URLSearchParams({
-		'grant_type': 'authorization_code',
-		'code': code,
-		'redirect_uri': redirectUri,
-		'client_id': clientId,
-		'code_verifier': verifierStored,
-	})
+
+const resp = await fetch('https://authenticate.opteryx.app/oauth/token', {
+  method: 'POST',
+  credentials: 'include', // include cookies for refresh token
+  headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+  body: new URLSearchParams({
+    'grant_type': 'authorization_code',
+    'code': code,
+    'redirect_uri': redirectUri,
+    'client_id': clientId,
+    'code_verifier': verifierStored,
+  })
 });
+
 const data = await resp.json();
-const accessToken = data.access_token; // keep in memory
+const accessToken = data.access_token; // keep in memory only!
 ```
 
-Rate Limiting & CORS
-- See [RATE_LIMITING_CORS.md](./RATE_LIMITING_CORS.md) for detailed configuration
-- Configure allowed origins via `CORS_ORIGINS` environment variable
-- Rate limits: 10 req/min for `/token`, 30 req/min for admin endpoints
-- Example: `.env.example`
+---
 
-Secret Manager considerations
-- To enforce Secret Manager usage and prevent fallback to the filesystem, set the `SECRET_STORE_BACKEND=gcp` environment variable and ensure `GCP_PROJECT`, credentials, and the `google-cloud-secret-manager` package are available in your environment.
-- To list configured kids (key ids) stored in the Secret Manager, use `app.keys.list_known_kids()` which will prefer Secret Manager over local files.
-- To migrate existing local rotated keys into Secret Manager, run the helper script:
+## Secret Manager Migration
 
+To enforce Secret Manager usage and prevent fallback to the filesystem, set the `SECRET_STORE_BACKEND=gcp` environment variable and ensure `GCP_PROJECT`, credentials, and the `google-cloud-secret-manager` package are available.
+
+**List configured keys:**
+```python
+from app.keys import list_known_kids
+kids = list_known_kids()  # Prefers Secret Manager over local files
+```
+
+**Migrate existing local rotated keys to Secret Manager:**
 ```bash
 ./scripts/migrate_rotated_keys.py --force-gcp --dry-run
 # When satisfied, run without --dry-run and optionally --delete-local to remove files
-``` 
+```
 
-
-## JWT
-
-### Header
-
-~~~json
-{
-  "alg": "RS256",
-  "kid": kid,
-  "typ": "JWT"
-}
-~~~
-
-kid is rotated daily
-
-## Payload
-
-{
-  "sub": username,
-  "iss": "https://authenticate.opteryx.app",
-  "aud": "opteryx",
-  "iat": timestamp,
-  "exp": timestamp,
-  "scope": scope,
-  "worker": worker,
-  "entitlements": entitlements
-}
+---

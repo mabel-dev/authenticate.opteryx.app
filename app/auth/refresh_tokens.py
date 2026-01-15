@@ -14,7 +14,6 @@ import datetime
 import uuid
 from typing import Optional
 
-from google.cloud import firestore
 from jose import JWTError
 from jose import jwt
 
@@ -130,8 +129,11 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     doc_ref = db.collection("users").document(username).collection("refresh-tokens").document(jti)
 
     from orso.logging import get_logger
+
     logger = get_logger()
-    logger.info(f"rotate_refresh_token: starting for username={username}, jti={jti}, seq={seq_in_token}")
+    logger.info(
+        f"rotate_refresh_token: starting for username={username}, jti={jti}, seq={seq_in_token}"
+    )
 
     # Read the document
     doc = doc_ref.get()
@@ -145,7 +147,9 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     seq_in_doc = data.get("sequence-id", 0)
     expires_at = data.get("expires-at")
 
-    logger.info(f"rotate_refresh_token: current seq_in_doc={seq_in_doc}, seq_in_token={seq_in_token}, jti={jti}")
+    logger.info(
+        f"rotate_refresh_token: current seq_in_doc={seq_in_doc}, seq_in_token={seq_in_token}, jti={jti}"
+    )
 
     # Check expiry
     if isinstance(expires_at, datetime.datetime) and expires_at < _now():
@@ -156,7 +160,9 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     if seq_in_doc != seq_in_token:
         # REUSE DETECTED - compromised token
         # Delete ALL refresh tokens for this user
-        logger.error(f"rotate_refresh_token: REUSE DETECTED - seq_in_doc={seq_in_doc}, seq_in_token={seq_in_token}, jti={jti}, username={username}")
+        logger.error(
+            f"rotate_refresh_token: REUSE DETECTED - seq_in_doc={seq_in_doc}, seq_in_token={seq_in_token}, jti={jti}, username={username}"
+        )
         _revoke_all_user_tokens(username)
         raise ValueError("token reuse detected - all tokens revoked")
 

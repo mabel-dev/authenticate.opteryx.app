@@ -19,12 +19,9 @@ from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
 from httpx_oauth.clients.github import GitHubOAuth2
 from httpx_oauth.clients.google import GoogleOAuth2
-from pydantic import BaseModel
 
 from app import secret_store
 from app import secrets as microsoft_secrets
-from app.auth.manager import get_user_manager
-from app.auth.refresh_tokens import rotate_refresh_token
 from app.auth.strategies import RSAJWTStrategy
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 
@@ -46,14 +43,6 @@ async def _google_client() -> GoogleOAuth2:
     if not client_id or not client_secret:
         raise HTTPException(status_code=500, detail="google oauth not configured")
     return GoogleOAuth2(client_id, client_secret, scopes=["openid", "email", "profile"])
-
-
-async def _github_client() -> GitHubOAuth2:
-    client_id = secret_store.get_secret_value("github-oauth-client-id")
-    client_secret = secret_store.get_secret_value("github-oauth-client-secret")
-    if not client_id or not client_secret:
-        raise HTTPException(status_code=500, detail="github oauth not configured")
-    return GitHubOAuth2(client_id, client_secret, scopes=["read:user", "user:email"])
 
 
 async def _github_client() -> GitHubOAuth2:
@@ -129,32 +118,29 @@ async def google_callback(
             break
 
     if not client_id:
-        # Create an onboarding request so the SPA can display registration options
-        onboarding_id = uuid.uuid4().hex
-        now = datetime.now(timezone.utc)
-        expires_at = now + timedelta(hours=6)
-        db.collection("onboarding_requests").document(onboarding_id).set(
+        # User not found - redirect to register.opteryx for account creation
+        from urllib.parse import urlencode
+
+        params = urlencode(
             {
                 "email": email,
                 "provider": "google",
                 "account_id": account_id,
-                "status": "pending",
-                "created_at": _firestore.SERVER_TIMESTAMP,
-                "expires_at": expires_at,
             }
         )
-        # Redirect user to SPA onboarding page with the onboarding id in the fragment
+        register_url = f"https://register.opteryx.app/oauth-register?{params}"
+
         html_content = f"""
         <!DOCTYPE html>
         <html>
         <head>
-            <title>Complete Registration</title>
+            <title>Registration Required</title>
             <meta charset="utf-8">
         </head>
         <body>
-            <p>Registration required. Redirecting to onboarding...</p>
+            <p>Account not found. Redirecting to registration...</p>
             <script>
-                window.location.href = 'https://opteryx.app/onboard/#onboard_id=' + '{onboarding_id}';
+                window.location.href = '{register_url}';
             </script>
         </body>
         </html>
@@ -179,8 +165,11 @@ async def google_callback(
 
     # Log token creation for debugging
     from orso.logging import get_logger
+
     logger = get_logger()
-    logger.info(f"Google OAuth: Created tokens for client_id={client_id}, access_token_length={len(access_token)}, refresh_token_length={len(refresh_token_jwt) if refresh_token_jwt else 0}")
+    logger.info(
+        f"Google OAuth: Created tokens for client_id={client_id}, access_token_length={len(access_token)}, refresh_token_length={len(refresh_token_jwt) if refresh_token_jwt else 0}"
+    )
 
     expires_at = int(
         (
@@ -280,31 +269,29 @@ async def github_callback(
             break
 
     if not client_id:
-        # Create onboarding request
-        onboarding_id = uuid.uuid4().hex
-        now = datetime.now(timezone.utc)
-        expires_at = now + timedelta(hours=6)
-        db.collection("onboarding_requests").document(onboarding_id).set(
+        # User not found - redirect to register.opteryx for account creation
+        from urllib.parse import urlencode
+
+        params = urlencode(
             {
                 "email": email,
                 "provider": "github",
                 "account_id": account_id,
-                "status": "pending",
-                "created_at": _firestore.SERVER_TIMESTAMP,
-                "expires_at": expires_at,
             }
         )
+        register_url = f"https://register.opteryx.app/oauth-register?{params}"
+
         html_content = f"""
         <!DOCTYPE html>
         <html>
         <head>
-            <title>Complete Registration</title>
+            <title>Registration Required</title>
             <meta charset="utf-8">
         </head>
         <body>
-            <p>Registration required. Redirecting to onboarding...</p>
+            <p>Account not found. Redirecting to registration...</p>
             <script>
-                window.location.href = 'https://opteryx.app/onboard/#onboard_id=' + '{onboarding_id}';
+                window.location.href = '{register_url}';
             </script>
         </body>
         </html>
@@ -364,250 +351,17 @@ async def github_callback(
     return HTMLResponse(content=html_content)
 
 
-@router.get("/auth/github/authorize")
-async def github_authorize(request: Request, client: GitHubOAuth2 = Depends(_github_client)):
-    redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
-    state = secrets.token_urlsafe(16)
-    auth_url = await client.get_authorization_url(redirect_uri, state)
-    return RedirectResponse(auth_url)
+# Duplicate GitHub OAuth endpoints removed - kept first instance above
+# (lines 218-356 contain the working GitHub OAuth flow)
 
 
-@router.get("/auth/github/callback", name="github_callback")
-async def github_callback(
-    request: Request,
-    code: str,
-    state: Optional[str] = None,
-    set_cookie: bool = Query(False),
-    client: GitHubOAuth2 = Depends(_github_client),
-):
-    from google.cloud import firestore as _firestore
+# Onboarding endpoints removed - unclear security model.
+# User registration should go through the separate register.opteryx service.
+# OAuth callbacks create onboarding requests but these endpoints allowed
+# arbitrary client creation without proper authorization.
 
-    from app.auth.refresh_tokens import create_refresh_token
-    from app.core import _get_firestore_client
-    from app.core import create_access_token
-
-    redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
-    token = await client.get_access_token(code, redirect_uri=redirect_uri)
-    account_id, email = await client.get_id_email(token["access_token"])
-    if not account_id or not email:
-        raise HTTPException(status_code=400, detail="unable to fetch github profile")
-
-    # Look up identity in Firestore
-    db = _get_firestore_client()
-    clients_ref = db.collection("auth_clients")
-    client_id = None
-
-    for client_doc in clients_ref.stream():
-        identities_ref = client_doc.reference.collection("identities")
-        for identity_doc in (
-            identities_ref.where("email", "==", email).where("provider", "==", "github").stream()
-        ):
-            identity_data = identity_doc.to_dict()
-            if identity_data.get("email") == email and identity_data.get("provider") == "github":
-                client_id = client_doc.id
-
-                # Update last authenticated timestamp
-                ts = _firestore.SERVER_TIMESTAMP
-                try:
-                    identity_doc.reference.update({"last_authenticated_at": ts})
-                    try:
-                        client_doc.reference.update({"last_authenticated_at": ts})
-                    except Exception:
-                        pass
-                except Exception:
-                    pass
-                break
-        if client_id:
-            break
-
-    if not client_id:
-        # Create onboarding request
-        onboarding_id = uuid.uuid4().hex
-        now = datetime.now(timezone.utc)
-        expires_at = now + timedelta(hours=6)
-        db.collection("onboarding_requests").document(onboarding_id).set(
-            {
-                "email": email,
-                "provider": "github",
-                "account_id": account_id,
-                "status": "pending",
-                "created_at": _firestore.SERVER_TIMESTAMP,
-                "expires_at": expires_at,
-            }
-        )
-        html_content = f"""
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <title>Complete Registration</title>
-            <meta charset="utf-8">
-        </head>
-        <body>
-            <p>Registration required. Redirecting to onboarding...</p>
-            <script>
-                window.location.href = 'https://opteryx.app/onboard/#onboard_id=' + '{onboarding_id}';
-            </script>
-        </body>
-        </html>
-        """
-        return HTMLResponse(content=html_content)
-
-    base_url = "https://authenticate.opteryx.app"
-
-    # Create JWT access token
-    access_token, _ = create_access_token(client_id, base_url)
-
-    # Create refresh token
-    refresh_token_jwt, refresh_expires_in = await create_refresh_token(
-        username=client_id,
-        idp="github",
-        device_metadata={
-            "user_agent": request.headers.get("user-agent", ""),
-            "ip": request.client.host if request.client else "",
-        },
-    )
-
-    expires_at = int(
-        (
-            datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
-        ).timestamp()
-    )
-
-    if set_cookie:
-        response = JSONResponse({"okay": True})
-        response.set_cookie(
-            domain="opteryx.app",
-            key="opteryx_token",
-            value=access_token,
-            httponly=True,
-            secure=True,
-            samesite="lax",
-            expires=ACCESS_TOKEN_EXPIRATION_SECONDS,
-            path="/",
-        )
-        return response
-
-    html_content = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <title>Authentication Successful</title>
-        <meta charset="utf-8">
-    </head>
-    <body>
-        <p>Authentication successful. Redirecting...</p>
-        <script>
-            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
-        </script>
-    </body>
-    </html>
-    """
-    return HTMLResponse(content=html_content)
-
-
-class OnboardingCompleteRequest(BaseModel):
-    onboarding_id: str
-    action: str  # 'create_personal_client' or 'request_link'
-    display_name: Optional[str] = None
-    requested_client_id: Optional[str] = None
-
-
-@router.get("/onboarding/{onboarding_id}")
-async def get_onboarding_request(onboarding_id: str):
-    from app.core import _get_firestore_client
-
-    db = _get_firestore_client()
-    doc = db.collection("onboarding_requests").document(onboarding_id).get()
-    if not doc.exists:
-        raise HTTPException(status_code=404, detail="onboarding request not found")
-    data = doc.to_dict()
-    # Return only non-sensitive fields
-    return {
-        "email": data.get("email"),
-        "provider": data.get("provider"),
-        "account_id": data.get("account_id"),
-        "status": data.get("status"),
-        "created_at": data.get("created_at").isoformat(),
-        "expires_at": data.get("expires_at").isoformat(),
-    }
-
-
-@router.post("/onboarding/complete")
-async def complete_onboarding(body: OnboardingCompleteRequest, request: Request):
-    from app.core import _get_firestore_client
-    from app.core import create_access_token
-
-    db = _get_firestore_client()
-    doc_ref = db.collection("onboarding_requests").document(body.onboarding_id)
-    doc = doc_ref.get()
-    if not doc.exists:
-        raise HTTPException(status_code=404, detail="onboarding request not found")
-    data = doc.to_dict()
-
-    if body.action == "create_personal_client":
-        # Create a personal client and attach identity
-        new_client_id = f"user-{uuid.uuid4().hex[:8]}"
-        client_doc = {
-            "status": "active",
-            "scopes": [],
-            "entitlements": [],
-            "worker": "",
-            "display_name": body.display_name or data.get("email"),
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
-        db.collection("auth_clients").document(new_client_id).set(client_doc)
-        # Add identity under the new client
-        identities_ref = (
-            db.collection("auth_clients").document(new_client_id).collection("identities")
-        )
-        identities_ref.document(uuid.uuid4().hex).set(
-            {
-                "email": data.get("email"),
-                "provider": data.get("provider"),
-                "account_id": data.get("account_id"),
-            }
-        )
-        # Issue token for new client
-        base_url = "https://authenticate.opteryx.app"
-        access_token, kid = create_access_token(new_client_id, base_url)
-        # Mark onboarding as completed
-        doc_ref.update({"status": "completed", "linked_client_id": new_client_id})
-        return {
-            "access_token": access_token,
-            "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
-            "client_id": new_client_id,
-            "kid": kid,
-        }
-
-    elif body.action == "request_link":
-        # Mark as requested; admins will review
-        doc_ref.update({"status": "requested", "requested_client_id": body.requested_client_id})
-        return {"ok": True}
-
-    else:
-        raise HTTPException(status_code=400, detail="unknown action")
-
-
-@router.post("/auth/refresh")
-async def refresh_refresh_token(refresh_token: str, user_manager=Depends(get_user_manager)):
-    try:
-        new_token, user_data = await rotate_refresh_token(refresh_token)
-    except ValueError:
-        raise HTTPException(status_code=401, detail="invalid refresh token")
-
-    username = user_data.get("username")
-    user = await user_manager.get(username)
-    if user is None or not user.is_active or user.status != "active":
-        raise HTTPException(status_code=403, detail="user inactive")
-    jwt_strategy = get_jwt_strategy()
-    access_token = await jwt_strategy.write_token(user)
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
-        "refresh_token": new_token,
-    }
-
+# /auth/refresh endpoint removed - use POST /token with grant_type=refresh_token instead.
+# All refresh token operations should go through the standard OAuth2 token endpoint.
 
 # ============================================================================
 # Microsoft OAuth endpoints
@@ -895,33 +649,29 @@ async def microsoft_callback(
             break
 
     if not client_id_found:
-        # Create an onboarding request so the SPA can display registration options
-        onboarding_id = uuid.uuid4().hex
-        now = datetime.now(timezone.utc)
-        expires_at = now + timedelta(hours=6)
-        db.collection("onboarding_requests").document(onboarding_id).set(
+        # User not found - redirect to register.opteryx for account creation
+        from urllib.parse import urlencode
+
+        params = urlencode(
             {
                 "email": email,
                 "provider": "microsoft",
                 "account_id": account_id,
-                "status": "pending",
-                "created_at": _firestore.SERVER_TIMESTAMP,
-                "expires_at": expires_at,
             }
         )
+        register_url = f"https://register.opteryx.app/oauth-register?{params}"
 
-        # Redirect user to SPA onboarding page with the onboarding id in the fragment
         html_content = f"""
         <!DOCTYPE html>
         <html>
         <head>
-            <title>Complete Registration</title>
+            <title>Registration Required</title>
             <meta charset="utf-8">
         </head>
         <body>
-            <p>Registration required. Redirecting to onboarding...</p>
+            <p>Account not found. Redirecting to registration...</p>
             <script>
-                window.location.href = 'https://opteryx.app/onboard/#onboard_id=' + '{onboarding_id}';
+                window.location.href = '{register_url}';
             </script>
         </body>
         </html>
