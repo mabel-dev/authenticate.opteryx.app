@@ -23,10 +23,11 @@ def fetch_policies_for_principal(
         q = db.collection_group("access").where("principal", "==", principal)
         for doc in q.stream():
             policy_data = doc.to_dict() or {}
-            # Extract workspace from document path (format: workspaces/{workspace}/$policies/access/{doc_id})
+            # Extract workspace from document path (format: /{workspace}/$policies/access/{doc_id})
             path_parts = doc.reference.path.split("/")
-            workspace = path_parts[0] if len(path_parts) > 0 else None
-            if scopes and workspace not in scopes:
+            # path_parts[0] is empty (before first /), path_parts[1] is workspace
+            workspace = path_parts[1] if len(path_parts) > 1 else None
+            if scopes and workspace and workspace not in scopes:
                 continue
             pattern = policy_data.get("pattern")
             role = policy_data.get("role")
