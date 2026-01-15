@@ -37,9 +37,7 @@ def fetch_policies_for_principal(
 
         logger = get_logger()
         logger.error(
-            "fetch_policies_for_principal: exception querying Firestore - principal=%s error=%s",
-            principal,
-            exc,
+            f"fetch_policies_for_principal: exception querying Firestore - principal={principal} error={exc}"
         )
         return []
 

@@ -39,7 +39,7 @@ def _send_email_sync(to_email: str, subject: str, text: str) -> None:
             "https://api.mailersend.com/v1/email", headers=headers, json=payload, timeout=5
         )
         if resp.status_code >= 300:
-            logger.warning("MailerSend responded with %s: %s", resp.status_code, resp.text)
+            logger.warning(f"MailerSend responded with {resp.status_code}: {resp.text}")
     except Exception:
         logger.exception("MailerSend request failed")
 

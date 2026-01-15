@@ -19,14 +19,12 @@ from orso.logging import get_logger
 
 from app.auth.refresh_tokens import revoke_refresh_token
 from app.auth.refresh_tokens import create_oauth_refresh_token
-from app.core import ACCESS_TOKEN_EXPIRATION_MINUTES
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.core import create_access_token
 from app.core import create_user_access_token
-from app.keys import get_private_pem_for_date
 from app.keys import public_jwk_for_date
 from app.keys import public_pem_for_date
 from app.validation import validate_client_id
@@ -58,7 +56,7 @@ def authorize(
     validate_client_id(client_id)
     rec = _get_client_record(client_id)
     if not rec:
-        logger.warning("Authorize failed: client not found", extra={"client_id": client_id})
+        logger.warning(f"Authorize failed: client not found - client_id: {client_id}")
         raise HTTPException(status_code=400, detail="invalid client_id")
     redirect_uris = rec.get("redirect_uris", []) or []
     if redirect_uri not in redirect_uris:
@@ -133,7 +131,7 @@ async def oauth_token(
         )
         if not docs:
             logger.warning(
-                "OAuth token failed: refresh token not found", extra={"client_id": client_id}
+                f"OAuth token failed: refresh token not found - client_id: {client_id}"
             )
             raise HTTPException(status_code=401, detail="authentication failed")
         doc = docs[0]

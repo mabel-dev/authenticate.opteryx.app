@@ -164,12 +164,10 @@ def create_access_token(
             policies = fetch_policies_for_principal(db=db, principal=client_id, scopes=scopes)
             if not policies:
                 logger.info(
-                    "create_access_token: no policies found for principal=%s scopes=%s",
-                    client_id,
-                    scopes,
+                    f"create_access_token: no policies found for principal={client_id} scopes={scopes}"
                 )
         except Exception as exc:
-            logger.warning("create_access_token: failed to fetch policies: %s", exc)
+            logger.warning(f"create_access_token: failed to fetch policies: {exc}")
             policies = []
 
     exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
@@ -229,10 +227,10 @@ def create_user_access_token(
             policies = fetch_policies_for_principal(db=db, principal=username)
             if not policies:
                 logger.info(
-                    "create_user_access_token: no policies found for principal=%s", username
+                    f"create_user_access_token: no policies found for principal={username}"
                 )
         except Exception as exc:
-            logger.warning("create_user_access_token: failed to fetch policies: %s", exc)
+            logger.warning(f"create_user_access_token: failed to fetch policies: {exc}")
             policies = []
 
     payload = {

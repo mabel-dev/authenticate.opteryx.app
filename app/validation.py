@@ -29,7 +29,7 @@ def validate_client_id(client_id: str) -> None:
     """
     if not client_id or len(client_id) < 4 or len(client_id) > 32:
         logger.warning(
-            f"Client ID validation failed: invalid length - {len(client_id) if client_id else 0}",
+            f"Client ID validation failed: invalid length - {len(client_id) if client_id else 0}"
         )
         raise HTTPException(
             status_code=401,
