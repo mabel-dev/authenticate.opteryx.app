@@ -159,13 +159,10 @@ def create_access_token(
     # Ensure policies are populated: if caller didn't supply policies, fetch from policy store
     if policies is None:
         try:
-            scopes = rec.get("scopes", []) if rec else []
             db = _get_firestore_client()
-            policies = fetch_policies_for_principal(db=db, principal=client_id, scopes=scopes)
+            policies = fetch_policies_for_principal(db=db, principal=client_id)
             if not policies:
-                logger.info(
-                    f"create_access_token: no policies found for principal={client_id} scopes={scopes}"
-                )
+                logger.info(f"create_access_token: no policies found for principal={client_id}")
         except Exception as exc:
             logger.warning(f"create_access_token: failed to fetch policies: {exc}")
             policies = []
