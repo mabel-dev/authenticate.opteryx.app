@@ -66,12 +66,28 @@ async def token_endpoint(
         if not username:
             raise HTTPException(status_code=500, detail="username not found in token")
 
-        # TODO: Fetch user policies from policy store
-        # For now, return empty policies list
-        policies = []
+        # The username in the refresh token is actually the client_id (set during Google OAuth)
+        client_id = username
+        
+        # Fetch policies for the principal
+        from app.core import _get_firestore_catalogs_client
+        from app.policies import fetch_policies_for_principal
+        
+        try:
+            catalogs_db = _get_firestore_catalogs_client()
+            policies = fetch_policies_for_principal(db=catalogs_db, principal=client_id)
+        except Exception:
+            policies = []
 
-        # Mint new access token with 5-minute lifetime
-        access_token = create_user_access_token(username, policies=policies, lifetime_seconds=300)
+        # Mint new access token using create_access_token for consistent format
+        from app.core import create_access_token
+        
+        access_token, _ = create_access_token(
+            client_id=client_id,
+            base_url="https://authenticate.opteryx.app",
+            subject=client_id,
+            policies=policies,
+        )
 
         return {
             "access_token": access_token,
