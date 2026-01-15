@@ -31,8 +31,9 @@ def fetch_policies_for_principal(
             pattern = policy_data.get("pattern")
             role = policy_data.get("role")
             policies.append([doc.id, pattern, role])
-    except Exception:
+    except Exception as exc:
         # On error, return empty list; callers should handle logging
+        print(f"Error fetching policies for principal {principal}: {exc}")
         return []
 
     return policies
