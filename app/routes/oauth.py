@@ -193,13 +193,10 @@ async def oauth_token(
             pass
 
         # Issue a new access token via central creators
-        sub = data.get("sub", rec.get("client_id"))
-        if sub and sub == client_id_from_token:
-            token_str, _kid = create_access_token(
-                client_id=client_id_from_token, base_url="https://authenticate.opteryx.app"
-            )
-        else:
-            token_str = create_user_access_token(username=sub)
+        # Always use create_access_token for OAuth flows to maintain consistent token format
+        token_str, _kid = create_access_token(
+            client_id=client_id_from_token, base_url="https://authenticate.opteryx.app"
+        )
 
         return {
             "access_token": token_str,
