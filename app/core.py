@@ -162,8 +162,14 @@ def create_access_token(
             scopes = rec.get("scopes", []) if rec else []
             db = _get_firestore_client()
             policies = fetch_policies_for_principal(db=db, principal=client_id, scopes=scopes)
+            if not policies:
+                logger.info(
+                    "create_access_token: no policies found for principal=%s scopes=%s",
+                    client_id,
+                    scopes,
+                )
         except Exception as exc:
-            logger.debug("create_access_token: failed to fetch policies: %s", exc)
+            logger.warning("create_access_token: failed to fetch policies: %s", exc)
             policies = []
 
     exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
@@ -177,11 +183,8 @@ def create_access_token(
         "scope": ",".join(rec.get("scopes", [])),
         "worker": rec.get("worker", ""),
         "entitlement": ",".join(rec.get("entitlements", [])),
+        "policies": policies or [],
     }
-
-    # Add policies claim if any
-    if policies:
-        payload["policies"] = policies
 
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
     return token, kid
@@ -224,8 +227,12 @@ def create_user_access_token(
         try:
             db = _get_firestore_client()
             policies = fetch_policies_for_principal(db=db, principal=username)
+            if not policies:
+                logger.info(
+                    "create_user_access_token: no policies found for principal=%s", username
+                )
         except Exception as exc:
-            logger.debug("create_user_access_token: failed to fetch policies: %s", exc)
+            logger.warning("create_user_access_token: failed to fetch policies: %s", exc)
             policies = []
 
     payload = {
@@ -234,11 +241,8 @@ def create_user_access_token(
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
         "token_type": "access",
+        "policies": policies or [],
     }
-
-    # Add policies claim if any
-    if policies:
-        payload["policies"] = policies
 
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
     return token

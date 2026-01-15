@@ -33,7 +33,14 @@ def fetch_policies_for_principal(
             policies.append([doc.id, pattern, role])
     except Exception as exc:
         # On error, return empty list; callers should handle logging
-        print(f"Error fetching policies for principal {principal}: {exc}")
+        from orso.logging import get_logger
+
+        logger = get_logger()
+        logger.error(
+            "fetch_policies_for_principal: exception querying Firestore - principal=%s error=%s",
+            principal,
+            exc,
+        )
         return []
 
     return policies
