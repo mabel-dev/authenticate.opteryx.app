@@ -194,8 +194,11 @@ async def oauth_token(
 
         # Issue a new access token via central creators
         # Always use create_access_token for OAuth flows to maintain consistent token format
+        sub = data.get("sub")
         token_str, _kid = create_access_token(
-            client_id=client_id_from_token, base_url="https://authenticate.opteryx.app"
+            client_id=client_id_from_token,
+            base_url="https://authenticate.opteryx.app",
+            subject=sub,
         )
 
         return {
@@ -258,10 +261,12 @@ async def oauth_token(
         doc.reference.update({"used": True})  # type: ignore
 
         # Build token response using central minting functions
-        # Treat the authorization code subject as the party to create an access token for
-        sub = data.get("client_id")
+        # Get the subject from the authorization code
+        sub = data.get("sub") or data.get("client_id")
         token_str, _kid = create_access_token(
-            client_id=data.get("client_id"), base_url="https://authenticate.opteryx.app"
+            client_id=data.get("client_id"),
+            base_url="https://authenticate.opteryx.app",
+            subject=sub,
         )
 
         # Create oauth refresh token via helper (persisted to oauth_refresh_tokens)

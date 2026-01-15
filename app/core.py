@@ -134,14 +134,18 @@ def _require_admin(token: Optional[str]) -> None:
 
 
 def create_access_token(
-    client_id: str, base_url: str, policies: Optional[list[list[str]]] = None
+    client_id: str,
+    base_url: str,
+    policies: Optional[list[list[str]]] = None,
+    subject: Optional[str] = None,
 ) -> tuple[str, str]:
     """Create a JWT access token for a client.
 
     Args:
-        client_id: Client identifier
+        client_id: Client identifier (for fetching scope/worker/entitlement)
         base_url: Token issuer base URL
-        policies: Optional list of [pattern, role] pairs for embedded authorization
+        policies: Optional list of [doc_id, role, pattern] tuples for embedded authorization
+        subject: Optional subject (username) - if not provided, uses client_id
 
     Returns:
         tuple of (token, kid)
@@ -176,13 +180,16 @@ def create_access_token(
     if not private_pem:
         raise HTTPException(status_code=500, detail="signing key not available")
 
+    # Use subject if provided, otherwise use client_id
+    sub = subject or client_id
+
     # Ensure policies are populated: if caller didn't supply policies, fetch from policy store
     if policies is None:
         try:
             db = _get_firestore_catalogs_client()
-            policies = fetch_policies_for_principal(db=db, principal=client_id)
+            policies = fetch_policies_for_principal(db=db, principal=sub)
             if not policies:
-                logger.info(f"create_access_token: no policies found for principal={client_id}")
+                logger.info(f"create_access_token: no policies found for principal={sub}")
         except Exception as exc:
             logger.warning(f"create_access_token: failed to fetch policies: {exc}")
             policies = []
@@ -190,7 +197,7 @@ def create_access_token(
     exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
 
     payload = {
-        "sub": client_id,
+        "sub": sub,
         "iss": base_url,
         "aud": "opteryx",
         "iat": int(now.timestamp()),
