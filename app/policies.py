@@ -3,8 +3,6 @@ from __future__ import annotations
 from typing import List
 from typing import Optional
 
-from app.core import _get_firestore_client
-
 
 def fetch_policies_for_principal(
     db=None, principal: str = None, scopes: Optional[list[str]] = None
@@ -15,6 +13,9 @@ def fetch_policies_for_principal(
     only policies from workspaces listed in `scopes` are included.
     """
     if db is None:
+        # Import locally to avoid circular import with app.core
+        from app.core import _get_firestore_client
+
         db = _get_firestore_client()
 
     policies: list[list] = []
