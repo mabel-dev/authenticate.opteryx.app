@@ -185,12 +185,12 @@ async def token_endpoint(
         # PAT flow: credential verified
         scopes = credential_data.get("scopes", [])
 
-        # Fetch policies from policy store based on scopes
+        # Fetch policies from policy store for this principal
         from app.core import _get_firestore_catalogs_client
 
         db = _get_firestore_catalogs_client()
         if db is not None:
-            policies = _fetch_policies_from_store(db, client_id, scopes)
+            policies = _fetch_policies_from_store(db=db, principal=client_id)
         else:
             logger.warning("Firestore unavailable; access token will be created without policies")
             policies = []
