@@ -271,6 +271,7 @@ def create_user_access_token(
 
     payload = {
         "sub": username,
+        "iss": "https://authenticate.opteryx.app",
         "aud": "opteryx",
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
