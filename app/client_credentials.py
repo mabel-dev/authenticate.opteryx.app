@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import datetime
 import secrets
-import uuid
 from typing import Optional
 
 from argon2 import PasswordHasher
@@ -34,6 +33,7 @@ async def create_credential(
     credential_type: str = "interactive",
     expires_in_days: int = 90,
     scopes: Optional[list[str]] = None,
+    permissions: Optional[list[list[str]]] = None,
 ) -> tuple[str, str, dict]:
     """Create a new client credential (PAT).
 
@@ -42,6 +42,7 @@ async def create_credential(
         credential_type: Either "interactive" or a named identifier
         expires_in_days: Days until expiry (max 90)
         scopes: Optional list of allowed scopes
+        permissions: Optional list of [pattern, role] tuples
 
     Returns:
         tuple of (credential_id, plaintext_secret, credential_metadata)
@@ -52,12 +53,9 @@ async def create_credential(
     if expires_in_days < 1:
         raise ValueError("expires_in_days must be at least 1")
 
-    # Generate credential ID and secret
-    if credential_type == "interactive":
-        cred_id = str(uuid.uuid4())
-    else:
-        # Use provided name as credential ID (must be valid for Firestore doc ID)
-        cred_id = credential_type
+    # Generate credential ID in format: opt_{24 random chars}_01
+    random_suffix = secrets.token_urlsafe(18)  # 24 chars after base64 encoding
+    cred_id = f"opt_{random_suffix}_01"
 
     secret = secrets.token_urlsafe(32)  # 256 bits
     secret_hash = _ph.hash(secret)
@@ -77,6 +75,7 @@ async def create_credential(
         "created_at": now,
         "expires_at": expires_at,
         "scopes": scopes or [],
+        "permissions": permissions or [],
         "last_used_at": None,
     }
 

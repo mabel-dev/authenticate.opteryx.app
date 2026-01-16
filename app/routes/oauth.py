@@ -24,7 +24,6 @@ from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.core import create_access_token
-from app.core import create_user_access_token
 from app.keys import public_jwk_for_date
 from app.keys import public_pem_for_date
 from app.validation import validate_client_id

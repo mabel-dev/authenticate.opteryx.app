@@ -13,7 +13,6 @@ from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import _get_firestore_client
-from app.core import create_access_token
 from app.core import create_user_access_token
 from app.policies import fetch_policies_for_principal
 from app.validation import validate_client_id
@@ -68,11 +67,11 @@ async def token_endpoint(
 
         # The username in the refresh token is actually the client_id (set during Google OAuth)
         client_id = username
-        
+
         # Fetch policies for the principal
         from app.core import _get_firestore_catalogs_client
         from app.policies import fetch_policies_for_principal
-        
+
         try:
             catalogs_db = _get_firestore_catalogs_client()
             policies = fetch_policies_for_principal(db=catalogs_db, principal=client_id)
@@ -81,7 +80,7 @@ async def token_endpoint(
 
         # Mint new access token using create_access_token for consistent format
         from app.core import create_access_token
-        
+
         access_token, _ = create_access_token(
             client_id=client_id,
             base_url="https://authenticate.opteryx.app",

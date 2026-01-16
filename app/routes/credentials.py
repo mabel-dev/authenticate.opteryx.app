@@ -17,6 +17,7 @@ class CreateCredentialRequest(BaseModel):
     type: str = "interactive"  # "interactive" or a named identifier
     expires_in_days: int = 90
     scopes: list[str] = []
+    permissions: list[list[str]] = []  # [[pattern, role], [pattern, role], ...]
 
 
 class CreateCredentialResponse(BaseModel):
@@ -59,6 +60,7 @@ async def create_credential(
             credential_type=request.type,
             expires_in_days=request.expires_in_days,
             scopes=request.scopes,
+            permissions=request.permissions,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
