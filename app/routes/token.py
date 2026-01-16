@@ -106,9 +106,7 @@ async def token_endpoint(
         validate_client_id(client_id)
 
         # Try PAT verification first (new flow)
-        credential_data = await client_credentials.verify_credential(
-            client_id, "interactive", client_secret
-        )
+        credential_data = await client_credentials.verify_any_credential(client_id, client_secret)
 
         if not credential_data:
             # Fall back to legacy client record verification

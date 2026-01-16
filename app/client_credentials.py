@@ -53,11 +53,14 @@ async def create_credential(
     if expires_in_days < 1:
         raise ValueError("expires_in_days must be at least 1")
 
-    # Generate credential ID in format: opt_{24 random chars}_01
-    random_suffix = secrets.token_urlsafe(18)  # 24 chars after base64 encoding
-    cred_id = f"opt_{random_suffix}_01"
+    # Generate simple UUID-style credential ID (internal identifier only)
+    import uuid
 
-    secret = secrets.token_urlsafe(32)  # 256 bits
+    cred_id = str(uuid.uuid4())
+
+    # Generate secret in format: opt_{random}_01 for detectability by secret scanners
+    random_suffix = secrets.token_urlsafe(32)  # 256 bits of entropy
+    secret = f"opt_{random_suffix}_01"
     secret_hash = _ph.hash(secret)
 
     now = _now()
@@ -134,6 +137,55 @@ async def verify_credential(
         pass  # Non-critical
 
     return data
+
+
+async def verify_any_credential(
+    client_id: str,
+    secret: str,
+) -> Optional[dict]:
+    """Verify a secret against any active credential for a client.
+
+    This iterates through all credentials for the client to find one that matches
+    the provided secret. Used when the caller only has the secret, not the credential ID.
+
+    Args:
+        client_id: Client identifier
+        secret: Plaintext secret to verify
+
+    Returns:
+        Credential metadata dict if valid, None otherwise
+    """
+    db = _get_firestore_client()
+    creds_ref = db.collection("clients").document(client_id).collection("credentials")
+
+    now = _now()
+    for doc in creds_ref.stream():
+        data = doc.to_dict()
+        secret_hash = data.get("secret_hash")
+        expires_at = data.get("expires_at")
+
+        if not secret_hash:
+            continue
+
+        # Check expiry
+        if isinstance(expires_at, datetime.datetime) and expires_at < now:
+            continue
+
+        # Verify secret with Argon2
+        try:
+            _ph.verify(secret_hash, secret)
+            # Match found! Update last_used_at and return
+            try:
+                doc.reference.update({"last_used_at": now})
+            except Exception:
+                pass  # Non-critical
+            return data
+        except VerifyMismatchError:
+            continue
+        except Exception:
+            continue
+
+    return None
 
 
 async def list_credentials(client_id: str) -> list[dict]:

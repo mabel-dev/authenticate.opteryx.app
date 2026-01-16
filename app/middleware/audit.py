@@ -1,5 +1,5 @@
-import time
 import json
+import time
 
 from jose import JWTError
 from jose import jwt as jose_jwt
@@ -39,9 +39,9 @@ class AuditMiddleware(BaseHTTPMiddleware):
             }
             # Capture WWW-Authenticate header from the response (useful for 401 cases)
             try:
-                payload["www_authenticate"] = (
-                    response.headers.get("WWW-Authenticate") or response.headers.get("www-authenticate")
-                )
+                payload["www_authenticate"] = response.headers.get(
+                    "WWW-Authenticate"
+                ) or response.headers.get("www-authenticate")
             except Exception:
                 payload["www_authenticate"] = None
 
@@ -53,8 +53,8 @@ class AuditMiddleware(BaseHTTPMiddleware):
             if status == 401:
                 # Prefer explicit header first
                 try:
-                    xreason = (
-                        response.headers.get("X-Auth-Reason") or response.headers.get("x-auth-reason")
+                    xreason = response.headers.get("X-Auth-Reason") or response.headers.get(
+                        "x-auth-reason"
                     )
                     if xreason:
                         payload["failure_reason"] = xreason
