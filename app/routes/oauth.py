@@ -129,13 +129,13 @@ async def oauth_token(
             .stream()
         )
         if not docs:
-            logger.warning(f"OAuth token failed: refresh token not found - client_id: {client_id}")
+            logger.warning(f"OAuth token endpoint: refresh token not found - client_id={client_id}")
             raise HTTPException(status_code=401, detail="authentication failed")
         doc = docs[0]
         data = doc.to_dict()
         if data.get("revoked"):
             logger.warning(
-                f"OAuth token failed: refresh token revoked - {refresh_token}, client_id: {client_id}"
+                f"OAuth token endpoint: refresh token revoked - token={refresh_token}, client_id={client_id}"
             )
             raise HTTPException(
                 status_code=401,
@@ -149,13 +149,13 @@ async def oauth_token(
         rec = _get_client_record(client_id_from_token)
         if not rec:
             logger.warning(
-                f"OAuth token failed: client for refresh token not found - {client_id_from_token}"
+                f"OAuth token endpoint: client for refresh token not found - client_id={client_id_from_token}"
             )
             raise HTTPException(status_code=401, detail="authentication failed")
         # If client_id provided, validate it matches the refresh token's client
         if client_id and client_id != client_id_from_token:
             logger.warning(
-                f"OAuth token failed: provided client_id does not match refresh token - {client_id}, {client_id_from_token}"
+                f"OAuth token endpoint: provided client_id does not match refresh token - provided={client_id}, expected={client_id_from_token}"
             )
             raise HTTPException(status_code=401, detail="authentication failed")
         # If client_secret provided, verify
@@ -166,12 +166,14 @@ async def oauth_token(
             if not secret_hash or not _check_client_secret_hash(
                 secret_hash, client_secret, salt=salt
             ):
-                logger.warning(f"OAuth token failed: invalid secret - {client_id_from_token}")
+                logger.warning(
+                    f"OAuth token endpoint: invalid client secret - client_id={client_id_from_token}"
+                )
                 raise HTTPException(status_code=401, detail="authentication failed")
         status = rec.get("status", "active")
         if status != "active":
             logger.warning(
-                f"OAuth token failed: client not active - {client_id_from_token}, {status}"
+                f"OAuth token endpoint: client status not active - client_id={client_id_from_token}, status={status}"
             )
             raise HTTPException(status_code=401, detail="authentication failed")
         expires = data.get("expires_at")
@@ -179,7 +181,7 @@ async def oauth_token(
         try:
             if expires and expires.timestamp() < now_ts:
                 logger.warning(
-                    f"OAuth token failed: refresh token expired - {refresh_token}, client_id: {client_id}"
+                    f"OAuth token endpoint: refresh token expired - token={refresh_token}, client_id={client_id}"
                 )
                 raise HTTPException(
                     status_code=401,
@@ -363,7 +365,7 @@ def revoke(token: str = Form(...), token_type_hint: Optional[str] = Form(None)):
 def userinfo(authorization: Optional[str] = Header(None)):
     # Expect 'Bearer <token>' as Authorization header
     if not authorization or not authorization.lower().startswith("bearer "):
-        logger.warning("Userinfo failed: missing bearer token")
+        logger.warning("OAuth userinfo: missing or invalid Authorization header")
         raise HTTPException(
             status_code=401,
             detail="authentication failed",
@@ -394,7 +396,9 @@ def userinfo(authorization: Optional[str] = Header(None)):
         raise
     except Exception as e:
         error_msg = str(e).lower()
-        logger.warning(f"Userinfo failed: token validation error - {str(e)}")
+        logger.warning(
+            f"OAuth userinfo: token validation error - error={str(e)}, sub={claims.get('sub') if 'claims' in locals() else 'unknown'}"
+        )
 
         # Distinguish expired tokens for client-side refresh logic
         if "expired" in error_msg:

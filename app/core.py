@@ -158,6 +158,7 @@ def create_access_token(
 
     rec = _get_client_record(client_id)
     if not rec:
+        logger.warning(f"create_access_token: client record not found - client_id={client_id}")
         raise HTTPException(
             status_code=401,
             detail="client not found",
@@ -166,6 +167,9 @@ def create_access_token(
 
     status = rec.get("status", "active")
     if status != "active":
+        logger.warning(
+            f"create_access_token: client status not active - client_id={client_id}, status={status}"
+        )
         raise HTTPException(
             status_code=403, detail=f"account status '{status}' does not permit authentication"
         )
@@ -189,9 +193,13 @@ def create_access_token(
             db = _get_firestore_catalogs_client()
             policies = fetch_policies_for_principal(db=db, principal=sub)
             if not policies:
-                logger.info(f"create_access_token: no policies found for principal={sub}")
+                logger.info(
+                    f"create_access_token: no policies found for principal={sub}, client_id={client_id}"
+                )
         except Exception as exc:
-            logger.warning(f"create_access_token: failed to fetch policies: {exc}")
+            logger.warning(
+                f"create_access_token: failed to fetch policies for principal={sub}, client_id={client_id}, error={exc}"
+            )
             policies = []
 
     exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
@@ -242,6 +250,9 @@ def create_user_access_token(
         "app.keys", fromlist=["get_private_pem_for_date"]
     ).get_private_pem_for_date(kid)
     if not private_pem:
+        logger.error(
+            f"create_user_access_token: signing key not available - kid={kid}, username={username}"
+        )
         raise HTTPException(status_code=500, detail="signing key not available")
 
     # Ensure policies are populated for the user when not provided
@@ -252,7 +263,9 @@ def create_user_access_token(
             if not policies:
                 logger.info(f"create_user_access_token: no policies found for principal={username}")
         except Exception as exc:
-            logger.warning(f"create_user_access_token: failed to fetch policies: {exc}")
+            logger.warning(
+                f"create_user_access_token: failed to fetch policies for username={username}, error={exc}"
+            )
             policies = []
 
     payload = {

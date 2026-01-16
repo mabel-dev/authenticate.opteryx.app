@@ -54,7 +54,9 @@ async def token_endpoint(
         try:
             new_refresh_token, user_data = await rotate_refresh_token(refresh_token)
         except ValueError as e:
-            logger.warning(f"Refresh token validation failed: {e}")
+            logger.warning(
+                f"Token endpoint: refresh token validation failed - error={str(e)}, request_path={request.url.path}"
+            )
             raise HTTPException(
                 status_code=401,
                 detail="invalid_grant",
@@ -112,7 +114,7 @@ async def token_endpoint(
             # Fall back to legacy client record verification
             rec = _get_client_record(client_id)
             if not rec:
-                logger.warning(f"Authentication failed: client not found - {client_id}")
+                logger.warning(f"Token endpoint: client not found - client_id={client_id}")
                 raise HTTPException(
                     status_code=401,
                     detail="authentication failed",
@@ -121,7 +123,9 @@ async def token_endpoint(
 
             status = rec.get("status", "active")
             if status != "active":
-                logger.warning(f"Authentication failed: client not active - {client_id}, {status}")
+                logger.warning(
+                    f"Token endpoint: client not active - client_id={client_id}, status={status}"
+                )
                 raise HTTPException(
                     status_code=403,
                     detail=f"account status '{status}' does not permit authentication",
@@ -132,7 +136,7 @@ async def token_endpoint(
             if not secret_hash or not _check_client_secret_hash(
                 secret_hash, client_secret, salt=salt
             ):
-                logger.warning("Authentication failed: invalid secret")
+                logger.warning(f"Token endpoint: invalid client secret - client_id={client_id}")
                 raise HTTPException(
                     status_code=401,
                     detail="authentication failed",
