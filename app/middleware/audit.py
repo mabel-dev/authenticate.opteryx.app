@@ -1,4 +1,5 @@
 import time
+import json
 
 from jose import JWTError
 from jose import jwt as jose_jwt
@@ -43,6 +44,36 @@ class AuditMiddleware(BaseHTTPMiddleware):
                 )
             except Exception:
                 payload["www_authenticate"] = None
+
+            # If this request resulted in a 401, try to extract the 'detail' from the response
+            # body (many handlers raise HTTPException(detail=...)). Do this safely and
+            # non-destructively so audit can't interfere with the response flow. Prefer an
+            # explicit header 'X-Auth-Reason' when present — it's more specific than a generic
+            # 'authentication failed' body detail.
+            if status == 401:
+                # Prefer explicit header first
+                try:
+                    xreason = (
+                        response.headers.get("X-Auth-Reason") or response.headers.get("x-auth-reason")
+                    )
+                    if xreason:
+                        payload["failure_reason"] = xreason
+                    else:
+                        # Fallback to response body 'detail' if header not set
+                        body = getattr(response, "body", None)
+                        if body:
+                            try:
+                                parsed = json.loads(body)
+                                if isinstance(parsed, dict):
+                                    detail = parsed.get("detail")
+                                    if detail:
+                                        payload["failure_reason"] = detail
+                            except Exception:
+                                # not JSON or unexpected shape — ignore
+                                pass
+                except Exception:
+                    # ensure audit never fails the request
+                    pass
 
             # If a bearer token is present, extract minimal claims via unverified claims
             # and include them in the audit payload. We do NOT attempt to verify the token

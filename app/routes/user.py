@@ -28,7 +28,10 @@ def get_current_user(authorization: Optional[str] = Header(None)):
         raise HTTPException(
             status_code=401,
             detail="authentication failed",
-            headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+            headers={
+                "WWW-Authenticate": 'Bearer error="invalid_token"',
+                "X-Auth-Reason": "missing_bearer_token",
+            },
         )
 
     token = authorization.split(" ", 1)[1]
@@ -68,12 +71,16 @@ def get_current_user(authorization: Optional[str] = Header(None)):
                 status_code=401,
                 detail="authentication failed",
                 headers={
-                    "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The access token expired"'
+                    "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The access token expired"',
+                    "X-Auth-Reason": "token_expired",
                 },
             )
         else:
             raise HTTPException(
                 status_code=401,
                 detail="authentication failed",
-                headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
+                headers={
+                    "WWW-Authenticate": 'Bearer error="invalid_token"',
+                    "X-Auth-Reason": "invalid_token",
+                },
             )
