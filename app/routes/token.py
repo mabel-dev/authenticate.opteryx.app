@@ -186,7 +186,9 @@ async def token_endpoint(
         scopes = credential_data.get("scopes", [])
 
         # Fetch policies from policy store based on scopes
-        db = _get_firestore_client(database="catalogs")
+        from app.core import _get_firestore_catalogs_client
+
+        db = _get_firestore_catalogs_client()
         if db is not None:
             policies = _fetch_policies_from_store(db, client_id, scopes)
         else:
