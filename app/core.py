@@ -17,6 +17,7 @@ if TYPE_CHECKING:  # pragma: no cover - import only for typing
     from google.cloud import firestore  # type: ignore
 
 logger = get_logger()
+logger.setLevel(5)
 
 _PH = PasswordHasher()
 
