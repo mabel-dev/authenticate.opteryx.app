@@ -51,7 +51,7 @@ def configure_cors(app) -> None:
         CORSMiddleware,
         allow_origins=allowed_origins if allowed_origins else [],
         allow_credentials=True,
-        allow_methods=["GET", "POST"],  # Only allow necessary methods
+        allow_methods=["GET", "POST", "DELETE"],  # Allow necessary methods
         allow_headers=["Authorization", "Content-Type", "X-Admin-Token"],
         max_age=3600,  # Cache preflight requests for 1 hour
     )
