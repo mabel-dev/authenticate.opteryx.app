@@ -713,7 +713,7 @@ async def microsoft_callback(
         )
         register_url = f"https://register.opteryx.app/oauth-register?{params}"
 
-        html_content = f"""
+        html_content = """
         <!DOCTYPE html>
         <html>
         <head>
