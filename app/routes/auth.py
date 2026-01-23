@@ -170,7 +170,7 @@ async def google_callback(
           <script>window.location.href = '{register_url}';</script>
         </body>
         </html>
-        """
+        """.replace("{register_url}", register_url)
         return HTMLResponse(content=html_content)
 
     # Always use authenticate.opteryx.app as the issuer, not request.base_url
@@ -347,7 +347,7 @@ async def github_callback(
           <script>window.location.href = '{register_url}';</script>
         </body>
         </html>
-        """
+        """.replace("{register_url}", register_url)
         return HTMLResponse(content=html_content)
 
     base_url = "https://authenticate.opteryx.app"
@@ -753,7 +753,7 @@ async def microsoft_callback(
           <script>window.location.href = '{register_url}';</script>
         </body>
         </html>
-        """
+        """.replace("{register_url}", register_url)
         return HTMLResponse(content=html_content)
 
     base_url = "https://authenticate.opteryx.app"
