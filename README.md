@@ -257,6 +257,10 @@ This happens because `./app` is a Python package directory that does not contain
 
 ## API Overview
 
+**Status:** Published
+
+Base URL: https://authenticate.opteryx.app
+
 End Point                                      | GET | POST | PATCH | DELETE
 ---------------------------------------------- | --- | ---- | ----- | ------
 `/health`                                      | Health Check | - | - | -

@@ -134,14 +134,39 @@ async def google_callback(
         <!DOCTYPE html>
         <html>
         <head>
-            <title>Registration Required</title>
-            <meta charset="utf-8">
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <meta http-equiv="refresh" content="1;URL='{register_url}'">
+          <style>
+            body{{font-family:Inter,system-ui,Arial;margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#f7fafc}}
+            .card{{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:520px;text-align:center}}
+            .logo{{height:64px;margin-bottom:12px;color:currentColor}}
+            h1{{margin:0 0 8px;font-size:1.25rem}}
+            p{{margin:0;color:#333}}
+            a{{color:#0b74de;text-decoration:none}}
+          </style>
         </head>
         <body>
-            <p>Account not found. Redirecting to registration...</p>
-            <script>
-                window.location.href = '{register_url}';
-            </script>
+          <div class="card" role="status" aria-live="polite">
+            <div class="logo" aria-hidden="false">
+              <svg class="w-32 h-32 text-accent mb-4" viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
+                <g>
+                  <polygon class="st0" points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82 
+                      "/>
+                  <path class="st1" d="M1403.02,1110.35l-359.82-96.07l194.34-111.64l276.03-220.13l0.54-0.43l77.43-112.13l-500.94,91.17l-1.67,0.31
+                    L891.97,900.04l25.22-196.91l-21.44-90.03l-128.98,83.28l-36.69,100.49l81.83-24.91L778.25,917l-0.17,0.74L795.03,1097L987,1208.71
+                    l-10.81-53.46l90.16,127.83l-4.67,106.63c-19.2,0.56-34.64,16.35-34.64,35.68v4.66h29.31l0,0.01h43.78l57.89-234.19l256.95-17.4
+                    l1.31-0.09l190.99-135.08L1403.02,1110.35z"/>
+                  <path class="st1" d="M899.89,1191.19l34.94,89.51l-59.53,108.99h-7.97c-19.68,0-35.7,16.01-35.7,35.7v4.66h65.6l105.18-152.6
+                    l-9.51-46.37L899.89,1191.19z"/>
+                </g>
+              </svg>
+            </div>
+            <h1>Welcome to Opteryx</h1>
+            <p>We don’t have an account for this sign‑in yet. We’ll take you to registration to create one now.</p>
+            <p style="margin-top:10px;font-size:0.95em;color:#666"><a href="{register_url}">Click here to register</a></p>
+          </div>
+          <script>window.location.href = '{register_url}';</script>
         </body>
         </html>
         """
@@ -285,14 +310,39 @@ async def github_callback(
         <!DOCTYPE html>
         <html>
         <head>
-            <title>Registration Required</title>
-            <meta charset="utf-8">
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <meta http-equiv="refresh" content="1;URL='{register_url}'">
+          <style>
+            body{{font-family:Inter,system-ui,Arial;margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#f7fafc}}
+            .card{{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:520px;text-align:center}}
+            .logo{{height:64px;margin-bottom:12px;color:currentColor}}
+            h1{{margin:0 0 8px;font-size:1.25rem}}
+            p{{margin:0;color:#333}}
+            a{{color:#0b74de;text-decoration:none}}
+          </style>
         </head>
         <body>
-            <p>Account not found. Redirecting to registration...</p>
-            <script>
-                window.location.href = '{register_url}';
-            </script>
+          <div class="card" role="status" aria-live="polite">
+            <div class="logo" aria-hidden="false">
+              <svg class="w-32 h-32 text-accent mb-4" viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
+                <g>
+                  <polygon class="st0" points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82 
+                      "/>
+                  <path class="st1" d="M1403.02,1110.35l-359.82-96.07l194.34-111.64l276.03-220.13l0.54-0.43l77.43-112.13l-500.94,91.17l-1.67,0.31
+                    L891.97,900.04l25.22-196.91l-21.44-90.03l-128.98,83.28l-36.69,100.49l81.83-24.91L778.25,917l-0.17,0.74L795.03,1097L987,1208.71
+                    l-10.81-53.46l90.16,127.83l-4.67,106.63c-19.2,0.56-34.64,16.35-34.64,35.68v4.66h29.31l0,0.01h43.78l57.89-234.19l256.95-17.4
+                    l1.31-0.09l190.99-135.08L1403.02,1110.35z"/>
+                  <path class="st1" d="M899.89,1191.19l34.94,89.51l-59.53,108.99h-7.97c-19.68,0-35.7,16.01-35.7,35.7v4.66h65.6l105.18-152.6
+                    l-9.51-46.37L899.89,1191.19z"/>
+                </g>
+              </svg>
+            </div>
+            <h1>Welcome to Opteryx</h1>
+            <p>We don’t have an account for this sign‑in yet. We’ll take you to registration to create one now.</p>
+            <p style="margin-top:10px;font-size:0.95em;color:#666"><a href="{register_url}">Click here to register</a></p>
+          </div>
+          <script>window.location.href = '{register_url}';</script>
         </body>
         </html>
         """
@@ -665,14 +715,39 @@ async def microsoft_callback(
         <!DOCTYPE html>
         <html>
         <head>
-            <title>Registration Required</title>
-            <meta charset="utf-8">
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <meta http-equiv="refresh" content="1;URL='{register_url}'">
+          <style>
+            body{{font-family:Inter,system-ui,Arial;margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#f7fafc}}
+            .card{{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:520px;text-align:center}}
+            .logo{{height:64px;margin-bottom:12px;color:currentColor}}
+            h1{{margin:0 0 8px;font-size:1.25rem}}
+            p{{margin:0;color:#333}}
+            a{{color:#0b74de;text-decoration:none}}
+          </style>
         </head>
         <body>
-            <p>Account not found. Redirecting to registration...</p>
-            <script>
-                window.location.href = '{register_url}';
-            </script>
+          <div class="card" role="status" aria-live="polite">
+            <div class="logo" aria-hidden="false">
+              <svg class="w-32 h-32 text-accent mb-4" viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
+                <g>
+                  <polygon class="st0" points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82 
+                      "/>
+                  <path class="st1" d="M1403.02,1110.35l-359.82-96.07l194.34-111.64l276.03-220.13l0.54-0.43l77.43-112.13l-500.94,91.17l-1.67,0.31
+                    L891.97,900.04l25.22-196.91l-21.44-90.03l-128.98,83.28l-36.69,100.49l81.83-24.91L778.25,917l-0.17,0.74L795.03,1097L987,1208.71
+                    l-10.81-53.46l90.16,127.83l-4.67,106.63c-19.2,0.56-34.64,16.35-34.64,35.68v4.66h29.31l0,0.01h43.78l57.89-234.19l256.95-17.4
+                    l1.31-0.09l190.99-135.08L1403.02,1110.35z"/>
+                  <path class="st1" d="M899.89,1191.19l34.94,89.51l-59.53,108.99h-7.97c-19.68,0-35.7,16.01-35.7,35.7v4.66h65.6l105.18-152.6
+                    l-9.51-46.37L899.89,1191.19z"/>
+                </g>
+              </svg>
+            </div>
+            <h1>Welcome to Opteryx</h1>
+            <p>We don’t have an account for this sign‑in yet. We’ll take you to registration to create one now.</p>
+            <p style="margin-top:10px;font-size:0.95em;color:#666"><a href="{register_url}">Click here to register</a></p>
+          </div>
+          <script>window.location.href = '{register_url}';</script>
         </body>
         </html>
         """
