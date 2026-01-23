@@ -138,18 +138,19 @@ async def google_callback(
           <meta name="viewport" content="width=device-width,initial-scale=1">
           <meta http-equiv="refresh" content="1;URL='{register_url}'">
           <style>
-            body{{font-family:Inter,system-ui,Arial;margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#f7fafc}}
-            .card{{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:520px;text-align:center}}
-            .logo{{height:64px;margin-bottom:12px;color:currentColor}}
-            h1{{margin:0 0 8px;font-size:1.25rem}}
-            p{{margin:0;color:#333}}
-            a{{color:#0b74de;text-decoration:none}}
+            body{font-family:Inter,system-ui,Arial;margin:0;padding:20px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f7fafc}
+            .card{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:520px;text-align:center;position:relative;z-index:1}
+            .logo{display:block;margin:0 auto 12px;width:96px;height:auto;color:currentColor}
+            .logo svg{width:96px;height:auto;display:block;max-width:100%}
+            h1{margin:0 0 8px;font-size:1.25rem}
+            p{margin:0;color:#333}
+            a{color:#0b74de;text-decoration:none}
           </style>
         </head>
         <body>
           <div class="card" role="status" aria-live="polite">
             <div class="logo" aria-hidden="false">
-              <svg class="w-32 h-32 text-accent mb-4" viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
+              <svg  viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
                 <g>
                   <polygon class="st0" points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82 
                       "/>
@@ -314,18 +315,19 @@ async def github_callback(
           <meta name="viewport" content="width=device-width,initial-scale=1">
           <meta http-equiv="refresh" content="1;URL='{register_url}'">
           <style>
-            body{{font-family:Inter,system-ui,Arial;margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#f7fafc}}
-            .card{{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:520px;text-align:center}}
-            .logo{{height:64px;margin-bottom:12px;color:currentColor}}
-            h1{{margin:0 0 8px;font-size:1.25rem}}
-            p{{margin:0;color:#333}}
-            a{{color:#0b74de;text-decoration:none}}
+            body{font-family:Inter,system-ui,Arial;margin:0;padding:20px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f7fafc}
+            .card{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:520px;text-align:center;position:relative;z-index:1}
+            .logo{display:block;margin:0 auto 12px;width:96px;height:auto;color:currentColor}
+            .logo svg{width:96px;height:auto;display:block;max-width:100%}
+            h1{margin:0 0 8px;font-size:1.25rem}
+            p{margin:0;color:#333}
+            a{color:#0b74de;text-decoration:none}
           </style>
         </head>
         <body>
           <div class="card" role="status" aria-live="polite">
             <div class="logo" aria-hidden="false">
-              <svg class="w-32 h-32 text-accent mb-4" viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
+              <svg  viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
                 <g>
                   <polygon class="st0" points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82 
                       "/>
@@ -719,18 +721,19 @@ async def microsoft_callback(
           <meta name="viewport" content="width=device-width,initial-scale=1">
           <meta http-equiv="refresh" content="1;URL='{register_url}'">
           <style>
-            body{{font-family:Inter,system-ui,Arial;margin:0;display:flex;align-items:center;justify-content:center;height:100vh;background:#f7fafc}}
-            .card{{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:520px;text-align:center}}
-            .logo{{height:64px;margin-bottom:12px;color:currentColor}}
-            h1{{margin:0 0 8px;font-size:1.25rem}}
-            p{{margin:0;color:#333}}
-            a{{color:#0b74de;text-decoration:none}}
+            body{font-family:Inter,system-ui,Arial;margin:0;padding:20px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f7fafc}
+            .card{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:520px;text-align:center;position:relative;z-index:1}
+            .logo{display:block;margin:0 auto 12px;width:96px;height:auto;color:currentColor}
+            .logo svg{width:96px;height:auto;display:block;max-width:100%}
+            h1{margin:0 0 8px;font-size:1.25rem}
+            p{margin:0;color:#333}
+            a{color:#0b74de;text-decoration:none}
           </style>
         </head>
         <body>
           <div class="card" role="status" aria-live="polite">
             <div class="logo" aria-hidden="false">
-              <svg class="w-32 h-32 text-accent mb-4" viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
+              <svg  viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
                 <g>
                   <polygon class="st0" points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82 
                       "/>
