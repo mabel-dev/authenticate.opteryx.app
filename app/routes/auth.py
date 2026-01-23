@@ -150,7 +150,7 @@ async def google_callback(
         <body>
           <div class="card" role="status" aria-live="polite">
             <div class="logo" aria-hidden="false">
-              <svg  viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
+              <svg  viewBox="300 300 1533 1533" fill="#07797C" stroke="none" role="img" aria-label="Opteryx logo">
                 <g>
                   <polygon class="st0" points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82 
                       "/>
@@ -327,7 +327,7 @@ async def github_callback(
         <body>
           <div class="card" role="status" aria-live="polite">
             <div class="logo" aria-hidden="false">
-              <svg  viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
+              <svg  viewBox="300 300 1533 1533" fill="#07797C" stroke="none" role="img" aria-label="Opteryx logo">
                 <g>
                   <polygon class="st0" points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82 
                       "/>
@@ -733,7 +733,7 @@ async def microsoft_callback(
         <body>
           <div class="card" role="status" aria-live="polite">
             <div class="logo" aria-hidden="false">
-              <svg  viewBox="300 300 1533 1533" fill="currentColor" stroke="none" role="img" aria-label="Opteryx logo">
+              <svg  viewBox="300 300 1533 1533" fill="#07797C" stroke="none" role="img" aria-label="Opteryx logo">
                 <g>
                   <polygon class="st0" points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82 
                       "/>
