@@ -8,7 +8,7 @@ version = "0.0.0"
 description = "Opteryx Authentication service"
 requires-python = '>=3.13'
 dependencies = [
-    "fastapi==0.129.0",
+    "fastapi==0.131.0",
     "uvicorn[standard]==0.38.0",
     "python-jose[cryptography]==3.5.0",
     "cryptography==46.0.5",
@@ -20,7 +20,7 @@ dependencies = [
     "google-cloud-firestore==2.23.0",
     "argon2-cffi==25.1.0",
     "orjson==3.11.7",
-    "orso==0.0.226",
+    "orso==0.0.239",
     "setuptools>=82.0.0"
 ]
 
