@@ -17,11 +17,11 @@ dependencies = [
     "requests==2.32.5",
     "python-multipart==0.0.22",
     "google-cloud-secret-manager==2.26.0",
-    "google-cloud-firestore==2.24.0",
+    "google-cloud-firestore==2.25.0",
     "argon2-cffi==25.1.0",
     "orjson==3.11.7",
-    "orso==0.0.240",
-    "setuptools>=82.0.0"
+    "orso==0.0.242",
+    "setuptools>=82.0.1"
 ]
 
 [tool.isort]
