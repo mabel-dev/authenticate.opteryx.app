@@ -1,5 +1,5 @@
 import pytest
-from app.main import app
+from app.main import service
 from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
@@ -24,7 +24,7 @@ def test_audit_logs_jwt_sub(monkeypatch):
     payload = {"sub": "my-client", "iat": int(now.timestamp()), "exp": int((now.timestamp() + 60))}
     token = jose_jwt.encode(payload, priv, algorithm="RS256")
 
-    client = TestClient(app)
+    client = TestClient(service)
     headers = {"Authorization": f"Bearer {token}"}
     resp = client.get("/health", headers=headers)
     assert resp.status_code == 200

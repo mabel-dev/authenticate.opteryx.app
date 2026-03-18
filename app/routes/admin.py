@@ -11,6 +11,7 @@ from orso.logging import get_logger
 
 from app.core import _get_firestore_client
 from app.core import _require_admin
+from app.docs import docs_metadata
 from app.validation import validate_client_id
 
 logger = get_logger()
@@ -20,7 +21,14 @@ router = APIRouter(prefix="/v1/admin", tags=["administration"])
 _PH = PasswordHasher()
 
 
-@router.post("/reset")
+@router.post(
+    "/reset",
+    **docs_metadata(
+        public=False,
+        summary="Reset a client secret",
+        description="Administrative endpoint for rotating a stored client secret.",
+    ),
+)
 def admin_reset(
     client_id: str = Form(...),
     new_secret: str = Form(...),
@@ -57,7 +65,14 @@ def admin_reset(
     }
 
 
-@router.patch("/clients/{client_id}/status")
+@router.patch(
+    "/clients/{client_id}/status",
+    **docs_metadata(
+        public=False,
+        summary="Update client status",
+        description="Administrative endpoint for suspending, activating, or soft-deleting a client record.",
+    ),
+)
 def admin_set_status(
     client_id: str, status: str = Form(...), x_admin_token: Optional[str] = Header(None)
 ):

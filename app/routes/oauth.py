@@ -24,6 +24,7 @@ from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.core import create_access_token
+from app.docs import docs_metadata
 from app.keys import public_jwk_for_date
 from app.keys import public_pem_for_date
 from app.validation import validate_client_id
@@ -39,7 +40,14 @@ def _not_implemented(detail: str) -> None:
     raise HTTPException(status_code=501, detail=detail)
 
 
-@router.get("/oauth/authorize")
+@router.get(
+    "/oauth/authorize",
+    **docs_metadata(
+        public=False,
+        summary="Start OAuth authorization",
+        description="Validates the client redirect URI and creates a short-lived authorization code for PKCE-based sign-in flows.",
+    ),
+)
 def authorize(
     response_type: str,
     client_id: str,
@@ -98,7 +106,14 @@ def authorize(
     # authorization endpoint implemented above
 
 
-@router.post("/oauth/token")
+@router.post(
+    "/oauth/token",
+    **docs_metadata(
+        public=False,
+        summary="Exchange OAuth tokens",
+        description="Exchanges an authorization code or refresh token for a new access token in the OAuth 2.0 flow.",
+    ),
+)
 async def oauth_token(
     request: Request,
     response: Response,
@@ -296,7 +311,14 @@ async def oauth_token(
     _not_implemented("oauth2 token endpoint not yet implemented for requested grant_type")
 
 
-@router.post("/oauth/introspect")
+@router.post(
+    "/oauth/introspect",
+    **docs_metadata(
+        public=False,
+        summary="Introspect a token",
+        description="Returns whether a token is active and, when valid, exposes a small set of standard claims.",
+    ),
+)
 def introspect(token: str = Form(...), token_type_hint: Optional[str] = Form(None)):
     # Try to decode and verify as an access token JWT (RS256). If valid, return active plus claims
     try:
@@ -334,7 +356,14 @@ def introspect(token: str = Form(...), token_type_hint: Optional[str] = Form(Non
         return {"active": False}
 
 
-@router.post("/oauth/revoke")
+@router.post(
+    "/oauth/revoke",
+    **docs_metadata(
+        public=False,
+        summary="Revoke a token",
+        description="Revokes a refresh token and returns a success response compatible with OAuth token revocation semantics.",
+    ),
+)
 def revoke(token: str = Form(...), token_type_hint: Optional[str] = Form(None)):
     # If the token appears to be a refresh token, mark it revoked in Firestore
     db = _get_firestore_client()
@@ -361,7 +390,14 @@ def revoke(token: str = Form(...), token_type_hint: Optional[str] = Form(None)):
         return {"revoked": False}
 
 
-@router.get("/oauth/userinfo")
+@router.get(
+    "/oauth/userinfo",
+    **docs_metadata(
+        public=False,
+        summary="Get user profile claims",
+        description="Validates the bearer token and returns the basic OpenID Connect user claims for the authenticated caller.",
+    ),
+)
 def userinfo(authorization: Optional[str] = Header(None)):
     # Expect 'Bearer <token>' as Authorization header
     if not authorization or not authorization.lower().startswith("bearer "):
@@ -413,7 +449,14 @@ def userinfo(authorization: Optional[str] = Header(None)):
         raise HTTPException(status_code=401, detail="authentication failed")
 
 
-@router.get("/logout")
+@router.get(
+    "/logout",
+    **docs_metadata(
+        public=False,
+        summary="End the current session",
+        description="Clears service cookies and revokes the refresh token when one is present.",
+    ),
+)
 async def logout(request: Request, next: Optional[str] = None):
     """Logout: revoke refresh token (if present), clear cookies, and redirect.
 
@@ -469,13 +512,29 @@ def _well_known_metadata(base: str) -> Dict[str, Any]:
     }
 
 
-@router.get("/.well-known/oauth-authorization-server", response_class=ORJSONResponse)
+@router.get(
+    "/.well-known/oauth-authorization-server",
+    response_class=ORJSONResponse,
+    **docs_metadata(
+        public=False,
+        summary="OAuth discovery document",
+        description="Returns machine-readable metadata describing the OAuth 2.0 endpoints supported by this service.",
+    ),
+)
 def oauth_discovery(request: Request):
     base = "https://authenticate.opteryx.app/"
     return _well_known_metadata(base)
 
 
-@router.get("/.well-known/openid-configuration", response_class=ORJSONResponse)
+@router.get(
+    "/.well-known/openid-configuration",
+    response_class=ORJSONResponse,
+    **docs_metadata(
+        public=False,
+        summary="OpenID Connect discovery document",
+        description="Returns machine-readable metadata describing the OpenID Connect endpoints and capabilities of this service.",
+    ),
+)
 def oidc_discovery(request: Request):
     base = "https://authenticate.opteryx.app/"
     return _well_known_metadata(base)

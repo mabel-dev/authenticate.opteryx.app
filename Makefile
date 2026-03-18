@@ -28,3 +28,6 @@ test-pat: ## Test PAT/client credentials
 
 test-coverage: ## Run tests with coverage report
 	@$(PYTHON) -m pytest tests/ --cov=app --cov-report=term-missing
+
+update:
+	@$(PYTHON) -m uv pip install --upgrade -r pyproject.toml

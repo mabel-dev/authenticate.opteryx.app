@@ -6,7 +6,7 @@ import datetime
 import uuid
 
 import pytest
-from app.main import app
+from app.main import service
 from fastapi.testclient import TestClient
 from jose import jwt
 
@@ -73,7 +73,7 @@ def test_token_endpoint_refresh_grant(mock_keys, monkeypatch):
     monkeypatch.setattr(refresh_tokens, "rotate_refresh_token", mock_rotate)
 
     # Make request to /token endpoint
-    client = TestClient(app)
+    client = TestClient(service)
     resp = client.post(
         "/token", data={"grant_type": "refresh_token", "refresh_token": refresh_token}
     )
@@ -102,7 +102,7 @@ def test_token_endpoint_refresh_grant(mock_keys, monkeypatch):
 
 def test_token_endpoint_missing_refresh_token(mock_keys):
     """Test /token endpoint rejects refresh_token grant without refresh_token parameter."""
-    client = TestClient(app)
+    client = TestClient(service)
 
     resp = client.post(
         "/token",
@@ -128,7 +128,7 @@ def test_token_endpoint_invalid_refresh_token(mock_keys, monkeypatch):
 
     monkeypatch.setattr(refresh_tokens, "rotate_refresh_token", mock_rotate_error)
 
-    client = TestClient(app)
+    client = TestClient(service)
     resp = client.post(
         "/token", data={"grant_type": "refresh_token", "refresh_token": "invalid_token_xyz"}
     )
@@ -155,7 +155,7 @@ def test_token_endpoint_client_credentials_with_pat(mock_keys, monkeypatch):
     fake_rec = {"client_id": client_id, "scopes": ["read"]}
     monkeypatch.setattr(core, "_get_client_record", lambda cid: fake_rec)
 
-    client = TestClient(app)
+    client = TestClient(service)
     resp = client.post(
         "/token",
         data={
@@ -220,7 +220,7 @@ def test_token_endpoint_client_credentials_fallback(mock_keys, monkeypatch):
 
 def test_token_endpoint_unsupported_grant_type(mock_keys):
     """Test /token endpoint rejects unsupported grant types."""
-    client = TestClient(app)
+    client = TestClient(service)
 
     resp = client.post(
         "/token",

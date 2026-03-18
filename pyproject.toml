@@ -20,7 +20,7 @@ dependencies = [
     "google-cloud-firestore==2.25.0",
     "argon2-cffi==25.1.0",
     "orjson==3.11.7",
-    "orso==0.0.242",
+    "orso==0.0.243",
     "setuptools>=82.0.1"
 ]
 

@@ -5,7 +5,7 @@ import secrets
 from types import SimpleNamespace
 
 import pytest
-from app.main import app
+from app.main import service
 from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
@@ -85,7 +85,7 @@ def test_admin_register_accepts_redirect_uris(monkeypatch):
     dummy_db = DummyDB()
     monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
 
-    client = TestClient(app)
+    client = TestClient(service)
     data = {
         "client_id": "my-client",
         "client_secret": "secret",
@@ -133,7 +133,7 @@ def test_oauth_authorization_code_pkce_flow(monkeypatch):
     monkeypatch.setattr(keys, "ensure_key_for_date", lambda date: today_kid)
     monkeypatch.setattr(keys, "get_private_pem_for_date", lambda kid: priv)
 
-    client = TestClient(app)
+    client = TestClient(service)
 
     # PKCE code verifier and challenge
     code_verifier = secrets.token_urlsafe(64)[:64]

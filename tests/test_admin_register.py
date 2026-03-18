@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
-from app.main import app
+from app.main import service
 from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
@@ -50,7 +50,7 @@ def test_admin_register_with_scopes(monkeypatch):
     dummy_db = DummyDB()
     monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
 
-    client = TestClient(app)
+    client = TestClient(service)
     data = {
         "client_id": "my-client",
         "client_secret": "secret",
@@ -79,7 +79,7 @@ def test_admin_register_fails_if_already_exists(monkeypatch):
     doc.data = {"secret_hash": "abc"}
     monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
 
-    client = TestClient(app)
+    client = TestClient(service)
     data = {"client_id": "my-client", "client_secret": "secret"}
     headers = {"x-admin-token": "admin-secret"}
     resp = client.post("/v1/admin/register", data=data, headers=headers)
@@ -95,7 +95,7 @@ def test_admin_register_with_worker(monkeypatch):
     dummy_db = DummyDB()
     monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
 
-    client = TestClient(app)
+    client = TestClient(service)
     data = {
         "client_id": "my-client-2",
         "client_secret": "secret",

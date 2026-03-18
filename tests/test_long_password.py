@@ -6,8 +6,6 @@ This test uses a mocked Firestore DB (in-memory) to avoid network calls.
 from fastapi.testclient import TestClient
 from types import SimpleNamespace
 
-from app.main import app
-
 
 class DummyDoc:
     def __init__(self):

@@ -1,7 +1,7 @@
 import datetime
 
 import pytest
-from app.main import app
+from app.main import service
 from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
@@ -26,7 +26,7 @@ def test_token_endpoint_defaults_to_client_credentials(monkeypatch):
     monkeypatch.setattr(keys, "ensure_key_for_date", lambda date: today_kid)
     monkeypatch.setattr(keys, "get_private_pem_for_date", lambda kid: priv)
 
-    client = TestClient(app)
+    client = TestClient(service)
     resp = client.post("/token", data={"client_id": "client1", "client_secret": "s"})
     assert resp.status_code == 200, resp.text
     j = resp.json()
@@ -62,7 +62,7 @@ def test_token_includes_worker_claim_when_present(monkeypatch):
     monkeypatch.setattr(keys, "ensure_key_for_date", lambda date: today_kid)
     monkeypatch.setattr(keys, "get_private_pem_for_date", lambda kid: priv)
 
-    client = TestClient(app)
+    client = TestClient(service)
     resp = client.post("/token", data={"client_id": "client2", "client_secret": "s"})
     assert resp.status_code == 200, resp.text
     j = resp.json()

@@ -1,10 +1,19 @@
 from fastapi import APIRouter
 from fastapi.responses import ORJSONResponse
 
+from app.docs import docs_metadata
+
 router = APIRouter(tags=["authentication"])
 
 
-@router.get("/jwks", response_class=ORJSONResponse)
+@router.get(
+    "/jwks",
+    response_class=ORJSONResponse,
+    **docs_metadata(
+        summary="Get signing keys",
+        description="Returns the JSON Web Key Set used to verify access tokens issued by this service.",
+    ),
+)
 def jwks():
     keys_mod = __import__(
         "app.keys", fromlist=["list_known_kids", "public_jwk_for_date", "ensure_key_for_date"]

@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from jose import jwt
 from orso.logging import get_logger
 
+from app.docs import docs_metadata
 from app.keys import public_jwk_for_date
 from app.validation import validate_kid
 
@@ -15,7 +16,13 @@ logger = get_logger()
 router = APIRouter()
 
 
-@router.get("/me")
+@router.get(
+    "/me",
+    **docs_metadata(
+        summary="Get current user",
+        description="Validates the bearer token and returns the caller identity and token scope details.",
+    ),
+)
 def get_current_user(authorization: Optional[str] = Header(None)):
     """Get current user information from access token.
 

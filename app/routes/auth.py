@@ -24,6 +24,7 @@ from app import secret_store
 from app import secrets as microsoft_secrets
 from app.auth.strategies import RSAJWTStrategy
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
+from app.docs import docs_metadata
 
 
 def _audience() -> str:
@@ -53,7 +54,14 @@ async def _github_client() -> GitHubOAuth2:
     return GitHubOAuth2(client_id, client_secret, scopes=["read:user", "user:email"])
 
 
-@router.get("/auth/google/authorize")
+@router.get(
+    "/auth/google/authorize",
+    **docs_metadata(
+        public=False,
+        summary="Start Google sign-in",
+        description="Redirects the user to Google so they can sign in and authorize the Opteryx authentication flow.",
+    ),
+)
 async def google_authorize(request: Request, client: GoogleOAuth2 = Depends(_google_client)):
     # Always use the production redirect_uri, not request.base_url
     redirect_uri = "https://authenticate.opteryx.app/auth/google/callback"
@@ -62,7 +70,15 @@ async def google_authorize(request: Request, client: GoogleOAuth2 = Depends(_goo
     return RedirectResponse(auth_url)
 
 
-@router.get("/auth/google/callback", name="google_callback")
+@router.get(
+    "/auth/google/callback",
+    name="google_callback",
+    **docs_metadata(
+        public=False,
+        summary="Handle Google OAuth callback",
+        description="Internal callback used after Google authentication to mint Opteryx tokens or route new users to registration.",
+    ),
+)
 async def google_callback(
     request: Request,
     code: str,
@@ -238,7 +254,14 @@ async def google_callback(
     return HTMLResponse(content=html_content)
 
 
-@router.get("/auth/github/authorize")
+@router.get(
+    "/auth/github/authorize",
+    **docs_metadata(
+        public=False,
+        summary="Start GitHub sign-in",
+        description="Redirects the user to GitHub so they can authenticate with their GitHub identity.",
+    ),
+)
 async def github_authorize(request: Request, client: GitHubOAuth2 = Depends(_github_client)):
     redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
     state = secrets.token_urlsafe(16)
@@ -246,7 +269,15 @@ async def github_authorize(request: Request, client: GitHubOAuth2 = Depends(_git
     return RedirectResponse(auth_url)
 
 
-@router.get("/auth/github/callback", name="github_callback")
+@router.get(
+    "/auth/github/callback",
+    name="github_callback",
+    **docs_metadata(
+        public=False,
+        summary="Handle GitHub OAuth callback",
+        description="Internal callback used after GitHub authentication to mint Opteryx tokens or route new users to registration.",
+    ),
+)
 async def github_callback(
     request: Request,
     code: str,
@@ -420,7 +451,15 @@ async def github_callback(
 # ============================================================================
 
 
-@router.get("/auth/microsoft/authorize", status_code=307)
+@router.get(
+    "/auth/microsoft/authorize",
+    status_code=307,
+    **docs_metadata(
+        public=False,
+        summary="Start Microsoft sign-in",
+        description="Redirects the user to Microsoft Entra ID so they can authenticate with their Microsoft account.",
+    ),
+)
 def microsoft_authorize(request: Request, redirect_uri: Optional[str] = None):
     """Redirect the user to Microsoft's OAuth2 authorize endpoint.
 
@@ -463,7 +502,14 @@ def microsoft_authorize(request: Request, redirect_uri: Optional[str] = None):
     return response
 
 
-@router.get("/auth/microsoft/callback")
+@router.get(
+    "/auth/microsoft/callback",
+    **docs_metadata(
+        public=False,
+        summary="Handle Microsoft OAuth callback",
+        description="Internal callback used after Microsoft authentication to mint Opteryx tokens or route new users to registration.",
+    ),
+)
 async def microsoft_callback(
     code: Optional[str] = None,
     state: Optional[str] = None,

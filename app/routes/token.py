@@ -14,6 +14,7 @@ from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.core import create_user_access_token
+from app.docs import docs_metadata
 from app.policies import fetch_policies_for_principal
 from app.validation import validate_client_id
 
@@ -32,7 +33,14 @@ class TokenResponse(BaseModel):
 _fetch_policies_from_store = fetch_policies_for_principal
 
 
-@router.post("/token", response_model=TokenResponse)
+@router.post(
+    "/token",
+    response_model=TokenResponse,
+    **docs_metadata(
+        summary="Issue an access token",
+        description="Creates access tokens for client credentials or refresh-token exchanges used by customer integrations.",
+    ),
+)
 async def token_endpoint(
     request: Request,
     grant_type: str = Form("client_credentials"),

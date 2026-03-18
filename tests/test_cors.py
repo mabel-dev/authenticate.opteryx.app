@@ -18,7 +18,7 @@ def test_cors_default_no_origins(monkeypatch):
     importlib.reload(app.middleware.cors)
     importlib.reload(app.main)
 
-    client = TestClient(app.main.app)
+    client = TestClient(app.main.service)
 
     # OPTIONS preflight request should not include CORS headers
     resp = client.options(
@@ -45,7 +45,7 @@ def test_cors_specific_origins(monkeypatch):
     importlib.reload(app.middleware.cors)
     importlib.reload(app.main)
 
-    client = TestClient(app.main.app)
+    client = TestClient(app.main.service)
 
     # Request from allowed origin should work
     resp = client.get("/health", headers={"Origin": "https://app.opteryx.com"})
@@ -71,7 +71,7 @@ def test_cors_allow_all_development(monkeypatch):
     importlib.reload(app.middleware.cors)
     importlib.reload(app.main)
 
-    client = TestClient(app.main.app)
+    client = TestClient(app.main.service)
 
     # Any origin should be allowed
     resp = client.get("/health", headers={"Origin": "https://anywhere.com"})
@@ -80,9 +80,9 @@ def test_cors_allow_all_development(monkeypatch):
 
 def test_cors_allowed_methods():
     """Test that only allowed HTTP methods are permitted."""
-    from app.main import app
+    from app.main import service
 
-    client = TestClient(app)
+    client = TestClient(service)
 
     # OPTIONS preflight for GET should work
     resp = client.options(
@@ -105,9 +105,9 @@ def test_cors_allowed_methods():
 
 def test_cors_allowed_headers():
     """Test that required headers are allowed in CORS requests."""
-    from app.main import app
+    from app.main import service
 
-    client = TestClient(app)
+    client = TestClient(service)
 
     # Test that Authorization header is allowed
     resp = client.options(

@@ -1,7 +1,7 @@
 """Tests for rate limiting middleware."""
 
 import pytest
-from app.main import app
+from app.main import service
 from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
@@ -9,7 +9,7 @@ pytest.importorskip("fastapi")
 
 def test_rate_limit_token_endpoint():
     """Test that /token endpoint is rate limited to 10 requests per minute."""
-    client = TestClient(app)
+    client = TestClient(service)
 
     # First 10 requests should succeed (though they'll fail auth, they shouldn't be rate limited)
     for i in range(10):
@@ -28,8 +28,8 @@ def test_rate_limit_token_endpoint():
 
 def test_rate_limit_different_ips():
     """Test that rate limiting is per-IP."""
-    client1 = TestClient(app)
-    client2 = TestClient(app)
+    client1 = TestClient(service)
+    client2 = TestClient(service)
 
     # Exhaust rate limit for client1
     for _ in range(10):
@@ -58,7 +58,7 @@ def test_rate_limit_different_ips():
 
 def test_rate_limit_health_endpoint_exempt():
     """Test that /health endpoint is exempt from rate limiting."""
-    client = TestClient(app)
+    client = TestClient(service)
 
     # Should be able to call health check many times without rate limiting
     for _ in range(150):
@@ -68,7 +68,7 @@ def test_rate_limit_health_endpoint_exempt():
 
 def test_rate_limit_jwks_higher_limit():
     """Test that /jwks endpoint has higher rate limit (100 req/min)."""
-    client = TestClient(app)
+    client = TestClient(service)
 
     # Should be able to make many JWKS requests
     for i in range(100):
@@ -82,7 +82,7 @@ def test_rate_limit_jwks_higher_limit():
 
 def test_rate_limit_respects_x_forwarded_for():
     """Test that rate limiting uses X-Forwarded-For header."""
-    client = TestClient(app)
+    client = TestClient(service)
 
     # Make requests with same X-Forwarded-For
     for _ in range(10):
