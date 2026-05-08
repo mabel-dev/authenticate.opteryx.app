@@ -15,7 +15,7 @@ dependencies = [
     "httpx-oauth==0.16.1",
     "email-validator==2.3.0",
     "requests==2.33.1",
-    "python-multipart==0.0.26",
+    "python-multipart==0.0.27",
     "google-cloud-secret-manager==2.27.0",
     "google-cloud-firestore==2.26.0",
     "argon2-cffi==25.1.0",
