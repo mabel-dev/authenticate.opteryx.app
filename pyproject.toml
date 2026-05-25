@@ -8,18 +8,18 @@ version = "0.0.0"
 description = "Opteryx Authentication service"
 requires-python = '>=3.13'
 dependencies = [
-    "fastapi==0.135.3",
+    "fastapi==0.136.3",
     "uvicorn[standard]==0.38.0",
     "python-jose[cryptography]==3.5.0",
-    "cryptography==46.0.7",
-    "httpx-oauth==0.16.1",
+    "cryptography==48.0.0",
+    "httpx-oauth==0.17.0",
     "email-validator==2.3.0",
-    "requests==2.33.1",
-    "python-multipart==0.0.26",
-    "google-cloud-secret-manager==2.27.0",
-    "google-cloud-firestore==2.26.0",
+    "requests==2.34.2",
+    "python-multipart==0.0.29",
+    "google-cloud-secret-manager==2.28.0",
+    "google-cloud-firestore==2.27.0",
     "argon2-cffi==25.1.0",
-    "orjson==3.11.8",
+    "orjson==3.11.9",
     "orso==0.0.243",
     "setuptools>=82.0.1"
 ]
