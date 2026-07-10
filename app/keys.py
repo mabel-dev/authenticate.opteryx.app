@@ -38,18 +38,31 @@ def generate_keypair() -> Tuple[str, str]:
     return priv, pub
 
 
+def _invalidate_key_caches() -> None:
+    load_key_for_date.cache_clear()
+    get_private_pem_for_date.cache_clear()
+    public_jwk_for_date.cache_clear()
+    public_pem_for_date.cache_clear()
+
+
 def ensure_key_for_date(dt: Optional[datetime.date] = None) -> str:
-    """Ensure a keypair exists for the given date. Returns the kid."""
+    """Ensure a keypair exists for the given date. Returns the kid.
+
+    Uses the lru_cache'd load_key_for_date lookup rather than hitting
+    secret_store directly, so this only makes Secret Manager RPCs once
+    per kid (i.e. once per day per process) instead of on every request.
+    """
     if dt is None:
         dt = datetime.date.today()
     kid = _kid_for_date(dt)
-    existing = secret_store.load_key(kid)
+    existing = load_key_for_date(kid)
     if existing:
         return kid
     priv, pub = generate_keypair()
     secret_store.store_key(kid, priv, pub)
+    _invalidate_key_caches()
     # Verify the key was written; if not, and we're using GCP, retry once after attempting to create the secret
-    existing = secret_store.load_key(kid)
+    existing = load_key_for_date(kid)
     if existing:
         return kid
     # Try a single retry to make secret manager create the resource
@@ -57,10 +70,11 @@ def ensure_key_for_date(dt: Optional[datetime.date] = None) -> str:
         backend, _client, _project = secret_store.get_secret_backend()
         if backend == "gcp":
             secret_store.store_key(kid, priv, pub)
+            _invalidate_key_caches()
     except Exception:
         # Best effort; if retry fails fall-through and raise below
         pass
-    existing = secret_store.load_key(kid)
+    existing = load_key_for_date(kid)
     if existing:
         return kid
     return kid
