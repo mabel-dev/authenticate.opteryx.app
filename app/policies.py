@@ -26,7 +26,7 @@ def fetch_policies_for_principal(db=None, principal: str = None) -> List[list]:
             policies.append([doc.id, role, pattern])
     except Exception as exc:
         # On error, return empty list; callers should handle logging
-        from orso.logging import get_logger
+        from app.logging_utils import get_logger
 
         logger = get_logger()
         logger.error(

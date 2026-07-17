@@ -119,7 +119,13 @@ async def test_create_refresh_token(mock_firestore, mock_keys, monkeypatch):
 
     # Verify token structure
     assert refresh_token_jwt is not None
-    assert expires_in == 2419200  # 28 days in seconds
+    assert expires_in == 57600  # 16 hours -- the default when remember_me is not set
+
+    # "Remember me" opts into the long session
+    _, remembered_expires_in = await create_refresh_token(
+        username=username, idp=idp, device_metadata=device_metadata, remember_me=True
+    )
+    assert remembered_expires_in == 2419200  # 28 days in seconds
 
     # Decode and verify claims
     decoded = jwt.decode(

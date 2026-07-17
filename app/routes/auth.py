@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import secrets
-import uuid
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -35,6 +34,20 @@ def get_jwt_strategy() -> RSAJWTStrategy:
     return RSAJWTStrategy(audience=_audience(), lifetime_seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
 
 
+def _encode_state(remember_me: bool) -> str:
+    """Pack the remember-me choice into the OAuth state so it survives the IdP round-trip."""
+    return f"{secrets.token_urlsafe(16)}.{'1' if remember_me else '0'}"
+
+
+def _remember_me_from_state(state: Optional[str]) -> bool:
+    """Read the remember-me choice back out of the state returned by the IdP.
+
+    Only lengthens the user's own session, so an unrecognised or tampered state
+    falls back to the shorter default rather than being rejected.
+    """
+    return bool(state) and state.endswith(".1")
+
+
 router = APIRouter()
 
 
@@ -62,10 +75,14 @@ async def _github_client() -> GitHubOAuth2:
         description="Redirects the user to Google so they can sign in and authorize the Opteryx authentication flow.",
     ),
 )
-async def google_authorize(request: Request, client: GoogleOAuth2 = Depends(_google_client)):
+async def google_authorize(
+    request: Request,
+    remember_me: bool = Query(False),
+    client: GoogleOAuth2 = Depends(_google_client),
+):
     # Always use the production redirect_uri, not request.base_url
     redirect_uri = "https://authenticate.opteryx.app/auth/google/callback"
-    state = secrets.token_urlsafe(16)
+    state = _encode_state(remember_me)
     auth_url = await client.get_authorization_url(redirect_uri, state)
     return RedirectResponse(auth_url)
 
@@ -203,10 +220,11 @@ async def google_callback(
             "user_agent": request.headers.get("user-agent", ""),
             "ip": request.client.host if request.client else "",
         },
+        remember_me=_remember_me_from_state(state),
     )
 
     # Log token creation for debugging
-    from orso.logging import get_logger
+    from app.logging_utils import get_logger
 
     logger = get_logger()
     logger.info(
@@ -262,9 +280,13 @@ async def google_callback(
         description="Redirects the user to GitHub so they can authenticate with their GitHub identity.",
     ),
 )
-async def github_authorize(request: Request, client: GitHubOAuth2 = Depends(_github_client)):
+async def github_authorize(
+    request: Request,
+    remember_me: bool = Query(False),
+    client: GitHubOAuth2 = Depends(_github_client),
+):
     redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
-    state = secrets.token_urlsafe(16)
+    state = _encode_state(remember_me)
     auth_url = await client.get_authorization_url(redirect_uri, state)
     return RedirectResponse(auth_url)
 
@@ -394,6 +416,7 @@ async def github_callback(
             "user_agent": request.headers.get("user-agent", ""),
             "ip": request.client.host if request.client else "",
         },
+        remember_me=_remember_me_from_state(state),
     )
 
     expires_at = int(
@@ -460,11 +483,16 @@ async def github_callback(
         description="Redirects the user to Microsoft Entra ID so they can authenticate with their Microsoft account.",
     ),
 )
-def microsoft_authorize(request: Request, redirect_uri: Optional[str] = None):
+def microsoft_authorize(
+    request: Request,
+    redirect_uri: Optional[str] = None,
+    remember_me: bool = Query(False),
+):
     """Redirect the user to Microsoft's OAuth2 authorize endpoint.
 
     Query params:
     - redirect_uri: optional override for the registered redirect URI
+    - remember_me: request a long-lived session
 
     Environment variables required:
     - MICROSOFT_CLIENT_ID
@@ -478,7 +506,7 @@ def microsoft_authorize(request: Request, redirect_uri: Optional[str] = None):
         "MICROSOFT_REDIRECT_URI", "https://authenticate.opteryx.app/auth/microsoft/callback"
     )
 
-    state = str(uuid.uuid4())
+    state = _encode_state(remember_me)
 
     params = {
         "client_id": client_id,
@@ -556,7 +584,7 @@ async def microsoft_callback(
         discovery.raise_for_status()
         token_endpoint = discovery.json().get("token_endpoint")
     except requests.RequestException as exc:  # pragma: no cover - network error
-        from orso.logging import get_logger
+        from app.logging_utils import get_logger
 
         logger = get_logger()
         logger.error(f"Failed to discover Microsoft token endpoint: {exc}")
@@ -575,14 +603,14 @@ async def microsoft_callback(
     try:
         r = requests.post(token_endpoint, data=payload, timeout=5.0)
     except requests.RequestException as exc:  # pragma: no cover - network error
-        from orso.logging import get_logger
+        from app.logging_utils import get_logger
 
         logger = get_logger()
         logger.error(f"Token exchange request failed: {exc}")
         raise HTTPException(status_code=502, detail="Token exchange failed")
 
     # Check response status and log body for debugging
-    from orso.logging import get_logger
+    from app.logging_utils import get_logger
 
     logger = get_logger()
     if r.status_code != 200:
@@ -820,6 +848,7 @@ async def microsoft_callback(
             "user_agent": request.headers.get("user-agent", ""),
             "ip": request.client.host if request.client else "",
         },
+        remember_me=_remember_me_from_state(state),
     )
 
     if set_cookie:

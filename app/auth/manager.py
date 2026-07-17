@@ -62,7 +62,7 @@ class UserManager:
         if password:
             pw_bytes = password.encode("utf-8")
             if len(pw_bytes) > 72:
-                from orso.logging import get_logger
+                from app.logging_utils import get_logger
 
                 logger = get_logger()
                 logger.warning(
@@ -105,7 +105,7 @@ class UserManager:
     async def hash_password(self, password: str) -> str:
         pw_bytes = password.encode("utf-8")
         if len(pw_bytes) > 72:
-            from orso.logging import get_logger
+            from app.logging_utils import get_logger
 
             logger = get_logger()
             logger.warning("Password exceeded 72 bytes and was truncated for hashing")

@@ -3,7 +3,7 @@
 from fastapi import APIRouter
 from fastapi import HTTPException
 from fastapi import Path
-from orso.logging import get_logger
+from app.logging_utils import get_logger
 from pydantic import BaseModel
 
 from app import client_credentials

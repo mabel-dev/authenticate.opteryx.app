@@ -14,7 +14,7 @@ import os
 import time
 from typing import Optional
 
-from orso.logging import get_logger
+from app.logging_utils import get_logger
 
 logger = get_logger()
 

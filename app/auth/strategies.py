@@ -7,7 +7,7 @@ import uuid
 from typing import Optional
 
 from jose import jwt
-from orso.logging import get_logger
+from app.logging_utils import get_logger
 
 from app.auth.models import User
 from app.keys import ensure_key_for_date

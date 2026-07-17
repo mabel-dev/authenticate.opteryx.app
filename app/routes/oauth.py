@@ -15,7 +15,7 @@ from fastapi import Response
 from fastapi.responses import ORJSONResponse
 from fastapi.responses import RedirectResponse
 from jose import jwt
-from orso.logging import get_logger
+from app.logging_utils import get_logger
 
 from app.auth.refresh_tokens import create_oauth_refresh_token
 from app.auth.refresh_tokens import revoke_refresh_token
@@ -40,6 +40,48 @@ def _not_implemented(detail: str) -> None:
     raise HTTPException(status_code=501, detail=detail)
 
 
+def _authenticated_subject(request: Request) -> str:
+    """Return the signed-in user's subject, rejecting callers without a session.
+
+    The only session this service issues is the `opteryx_token` cookie minted by the
+    IDP callbacks in app/routes/auth.py, so that cookie is what proves a human has
+    actually authenticated before an authorization code is created for them.
+    """
+    session_token = request.cookies.get("opteryx_token")
+    if not session_token:
+        logger.warning("Authorize failed: no session cookie present")
+        raise HTTPException(
+            status_code=401,
+            detail="authentication required",
+            headers={"WWW-Authenticate": 'Bearer error="login_required"'},
+        )
+
+    try:
+        header = jwt.get_unverified_header(session_token)
+        kid = header.get("kid")
+        validate_kid(kid)
+        pub_pem = public_pem_for_date(kid)
+        if not pub_pem:
+            raise ValueError(f"no public key for kid={kid}")
+        # Verifies the signature and rejects an expired session.
+        claims = jwt.decode(session_token, pub_pem, algorithms=["RS256"], audience="opteryx")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning(f"Authorize failed: session cookie not valid - error={exc}")
+        raise HTTPException(
+            status_code=401,
+            detail="authentication required",
+            headers={"WWW-Authenticate": 'Bearer error="login_required"'},
+        )
+
+    sub = claims.get("sub")
+    if not sub:
+        logger.warning("Authorize failed: session cookie carries no subject")
+        raise HTTPException(status_code=401, detail="authentication required")
+    return sub
+
+
 @router.get(
     "/oauth/authorize",
     **docs_metadata(
@@ -49,6 +91,7 @@ def _not_implemented(detail: str) -> None:
     ),
 )
 def authorize(
+    request: Request,
     response_type: str,
     client_id: str,
     redirect_uri: str,
@@ -58,6 +101,10 @@ def authorize(
     code_challenge_method: Optional[str] = None,
     nonce: Optional[str] = None,
 ):
+    # A code must only ever be issued to an authenticated user; resolve the subject
+    # before anything else so an unauthenticated caller can't reach code creation.
+    sub = _authenticated_subject(request)
+
     # Validate client_id and redirect_uri
     # Validate client id format
     validate_client_id(client_id)
@@ -85,6 +132,7 @@ def authorize(
     db.collection("oauth_authorization_codes").document(code).set(
         {
             "client_id": client_id,
+            "sub": sub,
             "redirect_uri": redirect_uri,
             "code_challenge": code_challenge,
             "code_challenge_method": code_challenge_method or "S256",
@@ -194,19 +242,24 @@ async def oauth_token(
         expires = data.get("expires_at")
         now_ts = datetime.now(timezone.utc).timestamp()
         try:
-            if expires and expires.timestamp() < now_ts:
-                logger.warning(
-                    f"OAuth token endpoint: refresh token expired - token={refresh_token}, client_id={client_id}"
-                )
-                raise HTTPException(
-                    status_code=401,
-                    detail="authentication failed",
-                    headers={
-                        "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The refresh token expired"'
-                    },
-                )
-        except Exception:
-            pass
+            has_expired = bool(expires) and expires.timestamp() < now_ts
+        except Exception as exc:
+            # An unreadable expires_at can't be proven valid, so treat it as expired
+            logger.warning(
+                f"OAuth token endpoint: unreadable expires_at - token={refresh_token}, client_id={client_id}, error={exc}"
+            )
+            has_expired = True
+        if has_expired:
+            logger.warning(
+                f"OAuth token endpoint: refresh token expired - token={refresh_token}, client_id={client_id}"
+            )
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={
+                    "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The refresh token expired"'
+                },
+            )
 
         # Issue a new access token via central creators
         # Always use create_access_token for OAuth flows to maintain consistent token format
@@ -239,17 +292,20 @@ async def oauth_token(
             raise HTTPException(status_code=400, detail="code_already_used")
         expires = data.get("expires_at")
         now_ts = datetime.now(timezone.utc).timestamp()
-        if expires and getattr(expires, "timestamp", lambda: 0)().timestamp if False else False:
-            # Firestore Timestamp objects are converted; We'll do a simple expiration check using .timestamp()
-            pass
-        # Since Firestore timestamp handling differs in tests, we do a best-effort check
         try:
-            exp_ts = expires.timestamp()
-            if exp_ts < now_ts:
-                raise HTTPException(status_code=400, detail="code_expired")
-        except Exception:
-            # If expires timestamp cannot be checked, allow for test environment
-            pass
+            # Every code is written with an expires_at, so a missing or unreadable one
+            # can't be proven live and is treated as expired.
+            has_expired = not expires or expires.timestamp() < now_ts
+        except Exception as exc:
+            logger.warning(
+                f"OAuth token endpoint: unreadable expires_at on authorization code - client_id={client_id}, error={exc}"
+            )
+            has_expired = True
+        if has_expired:
+            logger.warning(
+                f"OAuth token endpoint: authorization code expired - client_id={client_id}"
+            )
+            raise HTTPException(status_code=400, detail="code_expired")
 
         # Validate redirect_uri
         if data.get("redirect_uri") != redirect_uri:
@@ -277,8 +333,14 @@ async def oauth_token(
         doc.reference.update({"used": True})  # type: ignore
 
         # Build token response using central minting functions
-        # Get the subject from the authorization code
-        sub = data.get("sub") or data.get("client_id")
+        # The subject is bound to the code at authorize time. Falling back to client_id
+        # here would mint a token for a code that was never tied to a signed-in user.
+        sub = data.get("sub")
+        if not sub:
+            logger.warning(
+                f"OAuth token endpoint: authorization code has no subject - client_id={data.get('client_id')}"
+            )
+            raise HTTPException(status_code=400, detail="invalid_code")
         token_str, _kid = create_access_token(
             client_id=data.get("client_id"),
             base_url="https://authenticate.opteryx.app",

@@ -7,7 +7,7 @@ from fastapi import Form
 from fastapi import Header
 from fastapi import HTTPException
 from google.cloud import firestore
-from orso.logging import get_logger
+from app.logging_utils import get_logger
 
 from app.core import _get_firestore_client
 from app.core import _require_admin

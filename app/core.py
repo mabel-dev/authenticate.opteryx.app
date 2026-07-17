@@ -8,7 +8,7 @@ from typing import Optional
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
-from orso.logging import get_logger
+from app.logging_utils import get_logger
 
 from app import secret_store
 from app.policies import fetch_policies_for_principal

@@ -22,7 +22,9 @@ from app.keys import ensure_key_for_date
 from app.keys import get_private_pem_for_date
 from app.keys import public_pem_for_date
 
-REFRESH_TTL_DAYS = 28
+# Session length is fixed at issue time and never extended by rotation.
+REFRESH_TTL_DAYS = 28  # "remember me" sessions
+REFRESH_TTL_HOURS = 16  # default sessions
 AUDIENCE = "opteryx"
 
 
@@ -30,14 +32,17 @@ def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
-def _expiry() -> datetime.datetime:
-    return _now() + datetime.timedelta(days=REFRESH_TTL_DAYS)
+def _expiry(remember_me: bool = False) -> datetime.datetime:
+    if remember_me:
+        return _now() + datetime.timedelta(days=REFRESH_TTL_DAYS)
+    return _now() + datetime.timedelta(hours=REFRESH_TTL_HOURS)
 
 
 async def create_refresh_token(
     username: str,
     idp: str = "credentials",
     device_metadata: Optional[dict] = None,
+    remember_me: bool = False,
 ) -> tuple[str, int]:
     """Create a new refresh token JWT and store metadata in Firestore.
 
@@ -45,13 +50,14 @@ async def create_refresh_token(
         username: User identifier
         idp: Identity provider (google/microsoft/credentials)
         device_metadata: Optional device/browser info
+        remember_me: Issue a 28-day session instead of the 16-hour default
 
     Returns:
         tuple of (refresh_token_jwt, expires_in_seconds)
     """
     jti = str(uuid.uuid4())
     now = _now()
-    exp = _expiry()
+    exp = _expiry(remember_me)
 
     # Store metadata in Firestore first
     db = _get_firestore_client()
@@ -62,6 +68,7 @@ async def create_refresh_token(
             "sequence-id": 0,  # Initial sequence
             "issued-at": now,
             "expires-at": exp,
+            "remember-me": remember_me,
             "device-metadata": device_metadata or {},
             "idp": idp,
         }
@@ -160,7 +167,7 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     db = _get_firestore_client()
     doc_ref = db.collection("users").document(username).collection("refresh-tokens").document(jti)
 
-    from orso.logging import get_logger
+    from app.logging_utils import get_logger
 
     logger = get_logger()
     logger.info(
@@ -205,9 +212,15 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
 
     doc_data = data
 
-    # Mint new JWT with incremented sequence
+    # Mint new JWT with incremented sequence.
+    # The session end is fixed at first login, so the new token carries the stored
+    # expires-at rather than a fresh window -- otherwise the token advertises a
+    # lifetime the expiry check above will not honour.
     now = _now()
-    exp = _expiry()
+    if isinstance(expires_at, datetime.datetime):
+        exp = expires_at
+    else:
+        exp = _expiry(bool(data.get("remember-me")))
     kid = ensure_key_for_date(now.date())
     private_pem = get_private_pem_for_date(kid)
     if not private_pem:
