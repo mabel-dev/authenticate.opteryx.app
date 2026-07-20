@@ -62,6 +62,7 @@ def get_current_user(authorization: Optional[str] = Header(None)):
         return {
             "sub": claims.get("sub"),
             "scope": claims.get("scope", ""),
+            "entitlement": claims.get("entitlement", ""),
             "aud": claims.get("aud"),
             "exp": claims.get("exp"),
             "iat": claims.get("iat"),
