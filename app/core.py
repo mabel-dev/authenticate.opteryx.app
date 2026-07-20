@@ -312,7 +312,11 @@ def create_user_access_token(
     if policies is None:
         try:
             db = _get_firestore_catalogs_client()
-            policies = fetch_policies_for_principal(db=db, principal=username)
+            # A human user, so wildcard-principal policies apply here. The
+            # client_credentials paths deliberately do not opt in.
+            policies = fetch_policies_for_principal(
+                db=db, principal=username, include_wildcard=True
+            )
             if not policies:
                 logger.info(f"create_user_access_token: no policies found for principal={username}")
         except Exception as exc:

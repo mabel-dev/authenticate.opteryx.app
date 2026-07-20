@@ -3,8 +3,22 @@ from __future__ import annotations
 from typing import List
 
 
-def fetch_policies_for_principal(db=None, principal: str = None) -> List[list]:
+WILDCARD_PRINCIPAL = "*"
+
+
+def fetch_policies_for_principal(
+    db=None, principal: str = None, include_wildcard: bool = False
+) -> List[list]:
     """Fetch policies for a principal from Firestore collection group `access`.
+
+    Args:
+        principal: the principal to fetch policies for.
+        include_wildcard: also return policies written against the wildcard principal
+            "*", which grant every *human* user. Off by default so that
+            client_credentials/service principals do not pick them up — a service
+            account is not "any user", and granting it broad access implicitly is
+            exactly the kind of thing nobody would notice. Callers minting user tokens
+            opt in explicitly.
 
     Returns a list of tuples: [doc_id, role, pattern].
     """
@@ -18,7 +32,14 @@ def fetch_policies_for_principal(db=None, principal: str = None) -> List[list]:
     try:
         from google.cloud.firestore import FieldFilter
 
-        q = db.collection_group("access").where(filter=FieldFilter("principal", "==", principal))
+        if include_wildcard and principal != WILDCARD_PRINCIPAL:
+            q = db.collection_group("access").where(
+                filter=FieldFilter("principal", "in", [principal, WILDCARD_PRINCIPAL])
+            )
+        else:
+            q = db.collection_group("access").where(
+                filter=FieldFilter("principal", "==", principal)
+            )
         for doc in q.stream():
             policy_data = doc.to_dict() or {}
             pattern = policy_data.get("pattern")
