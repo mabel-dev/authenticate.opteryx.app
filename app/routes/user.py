@@ -58,7 +58,7 @@ def get_current_user(authorization: Optional[str] = Header(None)):
             audience="opteryx",
         )
 
-        # Return user information
+        # Return full claim details (get_authenticated_subject only returns `sub`)
         return {
             "sub": claims.get("sub"),
             "scope": claims.get("scope", ""),

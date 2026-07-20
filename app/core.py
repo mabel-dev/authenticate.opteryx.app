@@ -134,6 +134,58 @@ def _require_admin(token: Optional[str]) -> None:
         raise HTTPException(status_code=403, detail="invalid admin token")
 
 
+def get_authenticated_subject(authorization: Optional[str]) -> str:
+    """Validate a bearer JWT and return the caller's subject (client_id).
+
+    Raises HTTPException(401) if the token is missing, malformed, or invalid.
+    """
+    from jose import jwt
+
+    from app.keys import public_jwk_for_date
+    from app.validation import validate_kid
+
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="authentication failed",
+            headers={
+                "WWW-Authenticate": 'Bearer error="invalid_token"',
+                "X-Auth-Reason": "missing_bearer_token",
+            },
+        )
+
+    token = authorization.split(" ", 1)[1]
+
+    try:
+        header = jwt.get_unverified_header(token)
+        kid = header.get("kid")
+        validate_kid(kid)
+        pub_pem = public_jwk_for_date(kid)
+        claims = jwt.decode(token, pub_pem, algorithms=["RS256"], audience="opteryx")
+        return claims["sub"]
+    except HTTPException:
+        raise
+    except Exception as e:
+        error_msg = str(e).lower()
+        if "expired" in error_msg:
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={
+                    "WWW-Authenticate": 'Bearer error="invalid_token", error_description="The access token expired"',
+                    "X-Auth-Reason": "token_expired",
+                },
+            )
+        raise HTTPException(
+            status_code=401,
+            detail="authentication failed",
+            headers={
+                "WWW-Authenticate": 'Bearer error="invalid_token"',
+                "X-Auth-Reason": "invalid_token",
+            },
+        )
+
+
 def create_access_token(
     client_id: str,
     base_url: str,
@@ -289,6 +341,7 @@ __all__ = [
     "_get_firestore_client",
     "_get_firestore_catalogs_client",
     "_detect_project",
+    "get_authenticated_subject",
     "create_access_token",
     "create_user_access_token",
     "ACCESS_TOKEN_EXPIRATION_MINUTES",

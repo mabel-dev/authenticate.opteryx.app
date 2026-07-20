@@ -3,7 +3,7 @@
 This module manages Personal Access Tokens (PATs) for machine clients:
 - Argon2 password hashing for secrets
 - Interactive or named credentials
-- Max 90-day expiry
+- Max 365-day expiry
 - Delete-based revocation
 """
 
@@ -21,7 +21,7 @@ from app.core import _get_firestore_client
 # Argon2 hasher with secure defaults
 _ph = PasswordHasher()
 
-MAX_CREDENTIAL_DAYS = 90
+MAX_CREDENTIAL_DAYS = 365
 
 
 def _now() -> datetime.datetime:
@@ -40,7 +40,7 @@ async def create_credential(
     Args:
         client_id: Client identifier
         credential_type: Either "interactive" or a named identifier
-        expires_in_days: Days until expiry (max 90)
+        expires_in_days: Days until expiry (max 365)
         scopes: Optional list of allowed scopes
         permissions: Optional list of [pattern, role] tuples
 

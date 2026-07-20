@@ -95,8 +95,7 @@ async def test_create_credential_success(mock_firestore, monkeypatch):
     )
 
     # Verify returned values
-    assert cred_id is not None
-    assert cred_id == credential_type  # Non-interactive uses credential_type as ID
+    assert cred_id is not None  # Generated as a UUID regardless of credential_type
     assert secret is not None
     assert len(secret) > 40  # URL-safe base64 encoded secret
     assert metadata is not None
@@ -105,7 +104,7 @@ async def test_create_credential_success(mock_firestore, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_create_credential_with_max_expiry(mock_firestore, monkeypatch):
-    """Test that credentials cannot exceed 90-day max expiry."""
+    """Test that credentials cannot exceed 365-day max expiry."""
     from app.client_credentials import create_credential
 
     monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
@@ -113,13 +112,32 @@ async def test_create_credential_with_max_expiry(mock_firestore, monkeypatch):
     client_id = "test_client"
     credential_type = "test_credential"
 
-    # Try to create with >90 days - should raise error
+    # Try to create with >365 days - should raise error
     with pytest.raises(ValueError, match="cannot exceed"):
         await create_credential(
             client_id=client_id,
             credential_type=credential_type,
-            expires_in_days=365,  # Try 1 year
+            expires_in_days=400,
         )
+
+
+@pytest.mark.asyncio
+async def test_create_credential_one_year(mock_firestore, monkeypatch):
+    """Test that a 1-year (365-day) credential is allowed."""
+    from app.client_credentials import create_credential
+
+    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+
+    cred_id, secret, metadata = await create_credential(
+        client_id="test_client",
+        credential_type="test_credential",
+        expires_in_days=365,
+    )
+
+    assert cred_id is not None
+    assert secret is not None
+    expected_expiry = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=365)
+    assert abs((metadata["expires_at"] - expected_expiry).total_seconds()) < 5
 
 
 @pytest.mark.asyncio

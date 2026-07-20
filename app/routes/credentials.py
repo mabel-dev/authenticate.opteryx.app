@@ -1,16 +1,38 @@
 """Client credential (PAT) management endpoints."""
 
+from typing import Optional
+
 from fastapi import APIRouter
+from fastapi import Header
 from fastapi import HTTPException
 from fastapi import Path
 from app.logging_utils import get_logger
 from pydantic import BaseModel
 
 from app import client_credentials
+from app.core import _require_admin
+from app.core import get_authenticated_subject
 
 logger = get_logger()
 
 router = APIRouter(tags=["credentials"])
+
+
+def _authorize_client_access(
+    client_id: str,
+    authorization: Optional[str],
+    x_admin_token: Optional[str],
+) -> None:
+    """Allow the client's own authenticated subject, or an admin, to manage its credentials."""
+    if x_admin_token:
+        _require_admin(x_admin_token)
+        return
+
+    subject = get_authenticated_subject(authorization)
+    if subject != client_id:
+        raise HTTPException(
+            status_code=403, detail="not permitted to manage credentials for this client"
+        )
 
 
 class CreateCredentialRequest(BaseModel):
@@ -40,12 +62,16 @@ class CredentialMetadata(BaseModel):
 async def create_credential(
     client_id: str = Path(..., description="Client identifier"),
     request: CreateCredentialRequest = ...,
-    # TODO: Add authentication/authorization check - admin_token: str = Depends(...),
+    authorization: Optional[str] = Header(None),
+    x_admin_token: Optional[str] = Header(None),
 ):
     """Create a new client credential (PAT).
 
     This creates a Personal Access Token (PAT) for machine-to-machine authentication.
     The secret is shown only once and must be stored securely by the caller.
+
+    Callers may create credentials for their own client_id (authenticated via bearer
+    token) or, with an admin token, for any client_id.
 
     Args:
         client_id: Client identifier
@@ -54,6 +80,8 @@ async def create_credential(
     Returns:
         Credential metadata with plaintext secret (shown only once)
     """
+    _authorize_client_access(client_id, authorization, x_admin_token)
+
     try:
         cred_id, secret, metadata = await client_credentials.create_credential(
             client_id=client_id,
@@ -78,7 +106,8 @@ async def create_credential(
 @router.get("/clients/{client_id}/credentials", response_model=list[CredentialMetadata])
 async def list_credentials(
     client_id: str = Path(..., description="Client identifier"),
-    # TODO: Add authentication/authorization check - admin_token: str = Depends(...),
+    authorization: Optional[str] = Header(None),
+    x_admin_token: Optional[str] = Header(None),
 ):
     """List all active credentials for a client (without secrets).
 
@@ -88,6 +117,8 @@ async def list_credentials(
     Returns:
         List of credential metadata (excluding secrets)
     """
+    _authorize_client_access(client_id, authorization, x_admin_token)
+
     credentials = await client_credentials.list_credentials(client_id)
 
     # Convert timestamps to ISO strings for JSON serialization
@@ -115,7 +146,8 @@ async def list_credentials(
 async def revoke_credential(
     client_id: str = Path(..., description="Client identifier"),
     credential_id: str = Path(..., description="Credential ID to revoke"),
-    # TODO: Add authentication/authorization check - admin_token: str = Depends(...),
+    authorization: Optional[str] = Header(None),
+    x_admin_token: Optional[str] = Header(None),
 ):
     """Revoke a credential by deleting it.
 
@@ -126,6 +158,8 @@ async def revoke_credential(
     Returns:
         Success message
     """
+    _authorize_client_access(client_id, authorization, x_admin_token)
+
     success = await client_credentials.revoke_credential(client_id, credential_id)
 
     if not success:
