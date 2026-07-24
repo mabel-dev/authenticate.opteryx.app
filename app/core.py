@@ -325,6 +325,14 @@ def create_user_access_token(
             )
             policies = []
 
+    # Mirror create_access_token(): pull scope/entitlement off the same
+    # auth_clients record so user-issued tokens carry them too. This was
+    # previously omitted here, so tokens from this (refresh/PAT) flow never
+    # carried entitlements (e.g. data_admin) even when the record had them.
+    rec = _get_client_record(username) or {}
+    scope = ",".join(rec.get("scopes", []))
+    entitlement = ",".join(rec.get("entitlements", []))
+
     payload = {
         "sub": username,
         "iss": "https://authenticate.opteryx.app",
@@ -332,6 +340,8 @@ def create_user_access_token(
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
         "token_type": "access",
+        "scope": scope,
+        "entitlement": entitlement,
         "policies": policies or [],
     }
 
