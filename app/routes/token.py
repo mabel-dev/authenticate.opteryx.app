@@ -13,6 +13,7 @@ from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import _get_firestore_client
+from app.core import create_access_token
 from app.core import create_user_access_token
 from app.docs import docs_metadata
 from app.policies import fetch_policies_for_principal
@@ -89,8 +90,6 @@ async def token_endpoint(
             policies = []
 
         # Mint new access token using create_access_token for consistent format
-        from app.core import create_access_token
-
         access_token, _ = create_access_token(
             client_id=client_id,
             base_url="https://authenticate.opteryx.app",
