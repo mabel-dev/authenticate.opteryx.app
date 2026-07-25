@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=83.0.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -20,7 +20,7 @@ dependencies = [
     "google-cloud-firestore==2.27.0",
     "argon2-cffi==25.1.0",
     "orjson==3.11.9",
-    "setuptools>=82.0.1"
+    "setuptools>=83.0.0"
 ]
 
 [tool.isort]
