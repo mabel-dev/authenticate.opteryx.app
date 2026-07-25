@@ -2,8 +2,18 @@ from __future__ import annotations
 
 from typing import List
 
+from app.logging_utils import get_logger
+
+logger = get_logger()
 
 WILDCARD_PRINCIPAL = "*"
+
+# Must stay in sync with policy.opteryx's own create/update validation
+# (app/routes/v1/access.py: valid_roles) — that's the only other place role
+# strings are gated before landing in this Firestore collection. Enforced again
+# here because this function is the sole path by which policies reach every
+# minted token: a bad role written some other way must not be embedded silently.
+VALID_ROLES = {"owner", "admin", "writer", "reader"}
 
 
 def fetch_policies_for_principal(
@@ -44,12 +54,15 @@ def fetch_policies_for_principal(
             policy_data = doc.to_dict() or {}
             pattern = policy_data.get("pattern")
             role = policy_data.get("role")
+            if role not in VALID_ROLES:
+                logger.warning(
+                    f"fetch_policies_for_principal: skipping policy {doc.id} for "
+                    f"principal={principal} - invalid role={role!r}"
+                )
+                continue
             policies.append([doc.id, role, pattern])
     except Exception as exc:
         # On error, return empty list; callers should handle logging
-        from app.logging_utils import get_logger
-
-        logger = get_logger()
         logger.error(
             f"fetch_policies_for_principal: exception querying Firestore - principal={principal} error={exc}"
         )
