@@ -13,8 +13,10 @@ logger = get_logger()
 
 CORS_ORIGINS = [
     "https://opteryx.app",
+    "https://docs.opteryx.app",  # "Try it live" widgets on the API reference pages
     "http://127.0.0.1:8000",
     "http://localhost:8000",
+    "http://localhost:3000",  # docs site local dev (next dev)
 ]
 
 
