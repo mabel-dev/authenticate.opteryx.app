@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from fastapi import Path
 from app.logging_utils import get_logger
 from pydantic import BaseModel
+from pydantic import Field
 
 from app import client_credentials
 from app.core import _require_admin
@@ -36,10 +37,33 @@ def _authorize_client_access(
 
 
 class CreateCredentialRequest(BaseModel):
-    type: str = "interactive"  # "interactive" or a named identifier
-    expires_in_days: int = 90
-    scopes: list[str] = []
-    permissions: list[list[str]] = []  # [[pattern, role], [pattern, role], ...]
+    type: str = Field(
+        "interactive",
+        description="Credential type: 'interactive', or a named identifier for a machine credential.",
+    )
+    expires_in_days: int = Field(90, description="Lifetime of the credential in days.")
+    scopes: list[str] = Field(
+        default_factory=list,
+        description="Scopes to grant the credential. Empty grants the caller's default scopes.",
+    )
+    permissions: list[list[str]] = Field(
+        default_factory=list,
+        description=(
+            "Resource grants as [pattern, role] pairs, e.g. [['analytics.*', 'reader']]. "
+            "Roles are 'owner', 'admin', 'writer' or 'reader'."
+        ),
+    )
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "type": "interactive",
+                "expires_in_days": 90,
+                "scopes": [],
+                "permissions": [["analytics.*", "reader"]],
+            }
+        }
+    }
 
 
 class CreateCredentialResponse(BaseModel):
