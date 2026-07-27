@@ -257,6 +257,13 @@ def create_access_token(
 
     exp = now + timedelta(minutes=ACCESS_TOKEN_EXPIRATION_MINUTES)
 
+    # Who pays for this caller's usage, as its own claim. Deliberately NOT `scope`:
+    # `scope` is an OAuth permission list (register.opteryx validates it as comma-
+    # separated permission words and writes values like "read,write"), and reusing it
+    # as a tenant identity billed every self-service user to whatever happened to be
+    # in there. A caller with no explicit account bills to themselves.
+    billing_account = rec.get("billing_account") or sub
+
     payload = {
         "sub": sub,
         "iss": base_url,
@@ -264,6 +271,7 @@ def create_access_token(
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
         "scope": ",".join(rec.get("scopes", [])),
+        "billing_account": billing_account,
         "worker": rec.get("worker", ""),
         "entitlement": ",".join(rec.get("entitlements", [])),
         "policies": policies or [],
@@ -332,6 +340,10 @@ def create_user_access_token(
     rec = _get_client_record(username) or {}
     scope = ",".join(rec.get("scopes", []))
     entitlement = ",".join(rec.get("entitlements", []))
+    # See create_access_token(): billing account is its own claim, never `scope`.
+    # No record at all (common for OAuth sign-ins) means no explicit account, so the
+    # caller bills to themselves rather than to the house account.
+    billing_account = rec.get("billing_account") or username
 
     payload = {
         "sub": username,
@@ -341,6 +353,7 @@ def create_user_access_token(
         "exp": int(exp.timestamp()),
         "token_type": "access",
         "scope": scope,
+        "billing_account": billing_account,
         "entitlement": entitlement,
         "policies": policies or [],
     }
