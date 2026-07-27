@@ -20,7 +20,7 @@ router = APIRouter()
     "/me",
     **docs_metadata(
         summary="Get current user",
-        description="Validates the bearer token and returns the caller identity and token scope details.",
+        description="Validates the bearer token and returns the caller identity, billing account and token scope details.",
     ),
 )
 def get_current_user(authorization: Optional[str] = Header(None)):
@@ -62,6 +62,12 @@ def get_current_user(authorization: Optional[str] = Header(None)):
         return {
             "sub": claims.get("sub"),
             "scope": claims.get("scope", ""),
+            # Who the caller's usage is billed to. Consumers must read this and NOT
+            # `scope`: `scope` is an OAuth permission list, and reading it as the
+            # billing account showed every self-service user as billed to "opteryx".
+            # Absent on tokens minted before the claim existed, hence the `sub`
+            # fallback — an account-less caller bills to themselves.
+            "billing_account": claims.get("billing_account") or claims.get("sub"),
             "entitlement": claims.get("entitlement", ""),
             "policies": [policy[1:] for policy in claims.get("policies", [])],
             "aud": claims.get("aud"),
