@@ -41,7 +41,13 @@ class CreateCredentialRequest(BaseModel):
         "interactive",
         description="Credential type: 'interactive', or a named identifier for a machine credential.",
     )
-    expires_in_days: int = Field(90, description="Lifetime of the credential in days.")
+    expires_in_days: Optional[int] = Field(
+        90,
+        description=(
+            "Lifetime of the credential in days. Pass null for a credential that "
+            "never expires."
+        ),
+    )
     scopes: list[str] = Field(
         default_factory=list,
         description="Scopes to grant the credential. Empty grants the caller's default scopes.",
@@ -70,7 +76,7 @@ class CreateCredentialResponse(BaseModel):
     client_id: str
     credential_id: str
     secret: str  # Only shown once
-    expires_in_days: int
+    expires_in_days: Optional[int]
 
 
 class CredentialMetadata(BaseModel):

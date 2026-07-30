@@ -141,6 +141,24 @@ async def test_create_credential_one_year(mock_firestore, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_create_credential_never_expires(mock_firestore, monkeypatch):
+    """Test that expires_in_days=None creates a credential with no expiry."""
+    from app.client_credentials import create_credential
+
+    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+
+    cred_id, secret, metadata = await create_credential(
+        client_id="test_client",
+        credential_type="test_credential",
+        expires_in_days=None,
+    )
+
+    assert cred_id is not None
+    assert secret is not None
+    assert metadata["expires_at"] is None
+
+
+@pytest.mark.asyncio
 async def test_create_credential_interactive_type(mock_firestore, monkeypatch):
     """Test creating an interactive credential."""
     from app.client_credentials import create_credential

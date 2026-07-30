@@ -31,7 +31,7 @@ def _now() -> datetime.datetime:
 async def create_credential(
     client_id: str,
     credential_type: str = "interactive",
-    expires_in_days: int = 90,
+    expires_in_days: Optional[int] = 90,
     scopes: Optional[list[str]] = None,
     permissions: Optional[list[list[str]]] = None,
 ) -> tuple[str, str, dict]:
@@ -40,18 +40,20 @@ async def create_credential(
     Args:
         client_id: Client identifier
         credential_type: Either "interactive" or a named identifier
-        expires_in_days: Days until expiry (max 365)
+        expires_in_days: Days until expiry (max 365), or None for a
+            credential that never expires
         scopes: Optional list of allowed scopes
         permissions: Optional list of [pattern, role] tuples
 
     Returns:
         tuple of (credential_id, plaintext_secret, credential_metadata)
     """
-    if expires_in_days > MAX_CREDENTIAL_DAYS:
-        raise ValueError(f"expires_in_days cannot exceed {MAX_CREDENTIAL_DAYS}")
+    if expires_in_days is not None:
+        if expires_in_days > MAX_CREDENTIAL_DAYS:
+            raise ValueError(f"expires_in_days cannot exceed {MAX_CREDENTIAL_DAYS}")
 
-    if expires_in_days < 1:
-        raise ValueError("expires_in_days must be at least 1")
+        if expires_in_days < 1:
+            raise ValueError("expires_in_days must be at least 1")
 
     # Generate simple UUID-style credential ID (internal identifier only)
     import uuid
@@ -64,7 +66,9 @@ async def create_credential(
     secret_hash = _ph.hash(secret)
 
     now = _now()
-    expires_at = now + datetime.timedelta(days=expires_in_days)
+    expires_at = (
+        now + datetime.timedelta(days=expires_in_days) if expires_in_days is not None else None
+    )
 
     # Store in Firestore
     db = _get_firestore_client()
