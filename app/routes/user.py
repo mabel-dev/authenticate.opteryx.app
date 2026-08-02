@@ -68,6 +68,11 @@ def get_current_user(authorization: Optional[str] = Header(None)):
             # Absent on tokens minted before the claim existed, hence the `sub`
             # fallback — an account-less caller bills to themselves.
             "billing_account": claims.get("billing_account") or claims.get("sub"),
+            # Age-gate threshold (epoch ms) from the same billing_accounts membership
+            # row `billing_account` is sourced from - see core.py's
+            # `_lookup_billing_membership`. `None` on tokens minted before this claim
+            # existed, or when there's no active membership (free-plan default).
+            "billing_eligible_at": claims.get("billing_eligible_at"),
             "entitlement": claims.get("entitlement", ""),
             "policies": [policy[1:] for policy in claims.get("policies", [])],
             "aud": claims.get("aud"),

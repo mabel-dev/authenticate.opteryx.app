@@ -105,6 +105,62 @@ def _get_firestore_catalogs_client():
     return _FIRESTORE_CATALOGS_CLIENT
 
 
+MEMBERS_COLLECTION_GROUP = "members"
+
+
+def _lookup_billing_membership(identity: str) -> Optional[dict]:
+    """Look up `identity`'s active billing_accounts membership, if any.
+
+    billing.opteryx owns the `billing_accounts/{account_id}/members/{identity}`
+    schema (see billing.opteryx's `app/billing_accounts.py::find_existing_membership`,
+    which this mirrors) - a user belongs to at most one billing account,
+    enforced there via a Firestore collection-group query across every
+    account's `members` subcollection. This queries the same collection
+    group for a `status == "active"` row (a `pending` invite doesn't count -
+    the age gate/billing account only apply once accepted).
+
+    billing_accounts lives in this service's own "(default)" Firestore
+    database (`_get_firestore_client()`, no explicit `database=` arg) -
+    authenticate.opteryx and billing.opteryx are deployed into the same GCP
+    project (both resolve `_detect_project()` the same way, no service sets
+    an explicit override; see docs/design/api-v2.md in billing.opteryx for
+    the fleet-wide precedent of policy.opteryx reading a second database
+    directly rather than calling out over HTTP), so no new client or project
+    override is needed here.
+
+    No membership - or only a `pending` one - is a normal, common case (a
+    brand-new identity, or one that hasn't accepted an invite yet), not an
+    error: returns `None`, and callers should treat that as the free-plan
+    default rather than raising. A transient Firestore failure is treated
+    the same way (logged, not raised) - the same fail-open pattern already
+    used for the policy-fetch call in `create_access_token`/
+    `create_user_access_token` below, so a billing lookup hiccup can't take
+    down authentication.
+    """
+    try:
+        db = _get_firestore_client()
+        query = (
+            db.collection_group(MEMBERS_COLLECTION_GROUP)
+            .where("identity", "==", identity)
+            .where("status", "==", "active")
+            .limit(1)
+        )
+        docs = list(query.stream())
+    except Exception as exc:
+        logger.warning(
+            f"_lookup_billing_membership: query failed - identity={identity}, error={exc}"
+        )
+        return None
+
+    if not docs:
+        return None
+
+    doc = docs[0]
+    data = doc.to_dict() or {}
+    data["_account_id"] = doc.reference.parent.parent.id
+    return data
+
+
 def _get_client_record(client_id: str) -> Optional[dict]:
     now = time.time()
     entry = _CLIENT_CACHE.get(client_id)
@@ -261,8 +317,14 @@ def create_access_token(
     # `scope` is an OAuth permission list (register.opteryx validates it as comma-
     # separated permission words and writes values like "read,write"), and reusing it
     # as a tenant identity billed every self-service user to whatever happened to be
-    # in there. A caller with no explicit account bills to themselves.
-    billing_account = rec.get("billing_account") or sub
+    # in there. Sourced from the billing_accounts membership collection group, not a
+    # cached field on the client record - see `_lookup_billing_membership`. No active
+    # membership is the free-plan default (`billing_account: null`), not an error -
+    # the previous `rec.get("billing_account") or sub` self-billing fallback is gone;
+    # billing_accounts membership is the only source of truth now.
+    membership = _lookup_billing_membership(sub)
+    billing_account = membership.get("_account_id") if membership else None
+    billing_eligible_at = membership.get("eligible_at") if membership else None
 
     payload = {
         "sub": sub,
@@ -272,6 +334,7 @@ def create_access_token(
         "exp": int(exp.timestamp()),
         "scope": ",".join(rec.get("scopes", [])),
         "billing_account": billing_account,
+        "billing_eligible_at": billing_eligible_at,
         "worker": rec.get("worker", ""),
         "entitlement": ",".join(rec.get("entitlements", [])),
         "policies": policies or [],
@@ -340,10 +403,14 @@ def create_user_access_token(
     rec = _get_client_record(username) or {}
     scope = ",".join(rec.get("scopes", []))
     entitlement = ",".join(rec.get("entitlements", []))
-    # See create_access_token(): billing account is its own claim, never `scope`.
-    # No record at all (common for OAuth sign-ins) means no explicit account, so the
-    # caller bills to themselves rather than to the house account.
-    billing_account = rec.get("billing_account") or username
+    # See create_access_token(): billing account is its own claim, never `scope`,
+    # and is sourced from billing_accounts membership, not a cached record field -
+    # see `_lookup_billing_membership`. No active membership (common for OAuth
+    # sign-ins and brand-new identities) means `billing_account: null`, the
+    # free-plan default - not a self-billing fallback.
+    membership = _lookup_billing_membership(username)
+    billing_account = membership.get("_account_id") if membership else None
+    billing_eligible_at = membership.get("eligible_at") if membership else None
 
     payload = {
         "sub": username,
@@ -354,6 +421,7 @@ def create_user_access_token(
         "token_type": "access",
         "scope": scope,
         "billing_account": billing_account,
+        "billing_eligible_at": billing_eligible_at,
         "entitlement": entitlement,
         "policies": policies or [],
     }
@@ -367,6 +435,7 @@ __all__ = [
     "_get_client_record",
     "_get_firestore_client",
     "_get_firestore_catalogs_client",
+    "_lookup_billing_membership",
     "_detect_project",
     "get_authenticated_subject",
     "create_access_token",
