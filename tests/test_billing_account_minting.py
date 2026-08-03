@@ -143,6 +143,40 @@ def test_create_access_token_active_membership_sets_billing_claims(mock_keys, mo
 
     assert decoded["billing_account"] == "acct_123"
     assert decoded["billing_eligible_at"] == 1000 + 86400000
+    assert decoded["billing_role"] == "member"
+
+
+def test_create_access_token_billing_admin_role_is_minted(mock_keys, monkeypatch):
+    """The member row's `role` rides along into claims so consumers can tell a
+    billing_admin from a plain member without a live lookup."""
+    from app import core
+
+    priv, pub, kid = mock_keys
+
+    fake_rec = {"status": "active", "scopes": [], "entitlements": [], "worker": ""}
+    monkeypatch.setattr(core, "_get_client_record", lambda client_id: fake_rec)
+
+    member_doc = FakeMemberDoc(
+        "opteryx",
+        {
+            "identity": "client1",
+            "role": "billing_admin",
+            "status": "active",
+            "added_at": 1000,
+            "eligible_at": 1000,
+            "min_age_ms": 0,
+        },
+    )
+    fake_db = FakeFirestoreClient(member_docs=[member_doc])
+    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+
+    token, _kid = core.create_access_token(
+        client_id="client1", base_url="https://authenticate.opteryx.app", policies=[]
+    )
+    decoded = _decode(token, pub)
+
+    assert decoded["billing_account"] == "opteryx"
+    assert decoded["billing_role"] == "billing_admin"
 
 
 def test_create_access_token_no_membership_yields_null_billing_claims(mock_keys, monkeypatch):
@@ -163,6 +197,7 @@ def test_create_access_token_no_membership_yields_null_billing_claims(mock_keys,
 
     assert decoded["billing_account"] is None
     assert decoded["billing_eligible_at"] is None
+    assert decoded["billing_role"] is None
 
 
 def test_create_access_token_pending_membership_yields_null_billing_claims(mock_keys, monkeypatch):
@@ -196,6 +231,7 @@ def test_create_access_token_pending_membership_yields_null_billing_claims(mock_
 
     assert decoded["billing_account"] is None
     assert decoded["billing_eligible_at"] is None
+    assert decoded["billing_role"] is None
 
 
 def test_create_access_token_firestore_failure_fails_open(mock_keys, monkeypatch):
@@ -221,6 +257,7 @@ def test_create_access_token_firestore_failure_fails_open(mock_keys, monkeypatch
 
     assert decoded["billing_account"] is None
     assert decoded["billing_eligible_at"] is None
+    assert decoded["billing_role"] is None
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +291,7 @@ def test_create_user_access_token_active_membership_sets_billing_claims(mock_key
 
     assert decoded["billing_account"] == "acct_789"
     assert decoded["billing_eligible_at"] == 2000 + 86400000
+    assert decoded["billing_role"] == "billing_admin"
 
 
 def test_create_user_access_token_no_membership_yields_null_billing_claims(mock_keys, monkeypatch):
@@ -271,6 +309,7 @@ def test_create_user_access_token_no_membership_yields_null_billing_claims(mock_
 
     assert decoded["billing_account"] is None
     assert decoded["billing_eligible_at"] is None
+    assert decoded["billing_role"] is None
 
 
 def test_create_user_access_token_pending_membership_yields_null_billing_claims(
@@ -301,6 +340,7 @@ def test_create_user_access_token_pending_membership_yields_null_billing_claims(
 
     assert decoded["billing_account"] is None
     assert decoded["billing_eligible_at"] is None
+    assert decoded["billing_role"] is None
 
 
 # ---------------------------------------------------------------------------

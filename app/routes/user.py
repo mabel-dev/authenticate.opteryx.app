@@ -73,6 +73,14 @@ def get_current_user(authorization: Optional[str] = Header(None)):
             # `_lookup_billing_membership`. `None` on tokens minted before this claim
             # existed, or when there's no active membership (free-plan default).
             "billing_eligible_at": claims.get("billing_eligible_at"),
+            # Caller's role on that account ("billing_admin" | "member"), from the
+            # same membership row. `None` on tokens minted before this claim existed
+            # and whenever there's no active membership - note this does NOT get the
+            # `sub` fallback `billing_account` has above, so a self-billed caller
+            # reads as account-less here rather than as an admin of themselves.
+            # Advisory only: for hiding UI a caller can't use, not for authorization -
+            # billing.opteryx re-reads the member doc to enforce.
+            "billing_role": claims.get("billing_role"),
             "entitlement": claims.get("entitlement", ""),
             "policies": [policy[1:] for policy in claims.get("policies", [])],
             "aud": claims.get("aud"),

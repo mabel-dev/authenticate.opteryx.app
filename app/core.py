@@ -322,9 +322,16 @@ def create_access_token(
     # membership is the free-plan default (`billing_account: null`), not an error -
     # the previous `rec.get("billing_account") or sub` self-billing fallback is gone;
     # billing_accounts membership is the only source of truth now.
+    # `billing_role` ("billing_admin" | "member") rides along off the same
+    # membership row - no extra read. It's for cheap read-side decisions
+    # (e.g. a UI hiding account-admin controls); it is NOT an enforcement
+    # substitute. Roles change mid-token-lifetime, so billing.opteryx keeps
+    # re-reading the member doc per request in its own `_require_billing_admin`
+    # rather than trusting this claim.
     membership = _lookup_billing_membership(sub)
     billing_account = membership.get("_account_id") if membership else None
     billing_eligible_at = membership.get("eligible_at") if membership else None
+    billing_role = membership.get("role") if membership else None
 
     payload = {
         "sub": sub,
@@ -335,6 +342,7 @@ def create_access_token(
         "scope": ",".join(rec.get("scopes", [])),
         "billing_account": billing_account,
         "billing_eligible_at": billing_eligible_at,
+        "billing_role": billing_role,
         "worker": rec.get("worker", ""),
         "entitlement": ",".join(rec.get("entitlements", [])),
         "policies": policies or [],
@@ -408,9 +416,11 @@ def create_user_access_token(
     # see `_lookup_billing_membership`. No active membership (common for OAuth
     # sign-ins and brand-new identities) means `billing_account: null`, the
     # free-plan default - not a self-billing fallback.
+    # See create_access_token() for why `billing_role` is advisory-only.
     membership = _lookup_billing_membership(username)
     billing_account = membership.get("_account_id") if membership else None
     billing_eligible_at = membership.get("eligible_at") if membership else None
+    billing_role = membership.get("role") if membership else None
 
     payload = {
         "sub": username,
@@ -422,6 +432,7 @@ def create_user_access_token(
         "scope": scope,
         "billing_account": billing_account,
         "billing_eligible_at": billing_eligible_at,
+        "billing_role": billing_role,
         "entitlement": entitlement,
         "policies": policies or [],
     }
