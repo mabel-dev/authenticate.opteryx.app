@@ -253,7 +253,7 @@ def create_access_token(
     Args:
         client_id: Client identifier (for fetching scope/worker/entitlement)
         base_url: Token issuer base URL
-        policies: Optional list of [doc_id, role, pattern] tuples for embedded authorization
+        policies: Optional list of [role, pattern] pairs for embedded authorization
         subject: Optional subject (username) - if not provided, uses client_id
 
     Returns:

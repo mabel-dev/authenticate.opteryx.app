@@ -82,7 +82,10 @@ def get_current_user(authorization: Optional[str] = Header(None)):
             # billing.opteryx re-reads the member doc to enforce.
             "billing_role": claims.get("billing_role"),
             "entitlement": claims.get("entitlement", ""),
-            "policies": [policy[1:] for policy in claims.get("policies", [])],
+            # `[-2:]` not a straight pass-through: policies are minted as
+            # [role, pattern] now, but tokens minted before that carry a leading
+            # Firestore doc id. Both shapes reduce to the trailing pair.
+            "policies": [policy[-2:] for policy in claims.get("policies", [])],
             "aud": claims.get("aud"),
             "exp": claims.get("exp"),
             "iat": claims.get("iat"),

@@ -653,7 +653,7 @@ Handles the callback from Microsoft. If the user is registered, issues access an
   "iat": 1736928000,
   "exp": 1736928300,
   "token_type": "access",
-  "policies": [["workspace:pattern", "role"]],
+  "policies": [["role", "workspace:pattern"]],
   "scope": "read write"
 }
 ```

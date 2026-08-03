@@ -30,7 +30,9 @@ def fetch_policies_for_principal(
             exactly the kind of thing nobody would notice. Callers minting user tokens
             opt in explicitly.
 
-    Returns a list of tuples: [doc_id, role, pattern].
+    Returns a list of pairs: [role, pattern]. The Firestore doc id is deliberately
+    not included - it's an internal policy-store handle nothing downstream can use,
+    and every one dropped is bytes off a claim that rides on every request.
     """
     if db is None:
         # Import locally to avoid circular import with app.core
@@ -60,7 +62,7 @@ def fetch_policies_for_principal(
                     f"principal={principal} - invalid role={role!r}"
                 )
                 continue
-            policies.append([doc.id, role, pattern])
+            policies.append([role, pattern])
     except Exception as exc:
         # On error, return empty list; callers should handle logging
         logger.error(
