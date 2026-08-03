@@ -34,6 +34,12 @@ from fastapi.routing import APIRoute
 
 DOCS_PUBLIC_FLAG = "x-docs-public"
 
+# The service's call-sequence diagram, published for the documentation site to
+# render. The service owns *what* the flow is; the docs site owns how it looks,
+# so this carries structured steps only -- never HTML or Markdown.
+FLOW_KEY = "x-flow"
+FLOW_FILE = Path("docs") / "api-flow.json"
+
 try:
     import tomllib  # type: ignore
 except ImportError:  # pragma: no cover
@@ -104,6 +110,26 @@ def _build_openapi(app, audience: str) -> dict:
     return schema
 
 
+def _attach_flow(schema: dict, repo_root: Path) -> dict:
+    """Publish docs/api-flow.json under `x-flow`, if this service has one."""
+    flow_path = repo_root / FLOW_FILE
+    if not flow_path.exists():
+        return schema
+
+    with flow_path.open("rb") as f:
+        flow = json.load(f)
+
+    # Placed directly after `info` so the document reads narrative-first rather
+    # than burying the flow after the schemas.
+    rebuilt: dict = {}
+    for key, value in schema.items():
+        rebuilt[key] = value
+        if key == "info":
+            rebuilt[FLOW_KEY] = flow
+    rebuilt.setdefault(FLOW_KEY, flow)
+    return rebuilt
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Export FastAPI OpenAPI schema to a JSON file named api-<project>.json"
@@ -147,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
 
     app = _load_app(args.app)
     openapi = _build_openapi(app, args.audience)
+    openapi = _attach_flow(openapi, repo_root)
 
     output_path = out_dir / f"api-{project_name}.json"
     with output_path.open("w", encoding="utf-8") as f:
