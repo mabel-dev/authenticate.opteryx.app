@@ -7,20 +7,29 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from typing import Optional
 
 import requests
 
 from app import secret_store
+from app.config_client import get_config
 
 logger = logging.getLogger(__name__)
-MAILERSEND_SECRET_NAME = os.environ.get("MAILERSEND_SECRET_NAME", "mailersend-api-key")
-MAILERSEND_FROM = os.environ.get("MAILERSEND_FROM", "no-reply@opteryx.app")
+
+
+# Resolved per send, not at import. A module-level constant is evaluated
+# once at startup and then frozen for the life of the process, so config
+# changes would never reach it without a redeploy.
+def _secret_name() -> str:
+    return get_config("MAILERSEND_SECRET_NAME", "mailersend-api-key")
+
+
+def _from_address() -> str:
+    return get_config("MAILERSEND_FROM", "no-reply@opteryx.app")
 
 
 def _send_email_sync(to_email: str, subject: str, text: str) -> None:
-    api_key = secret_store.get_secret_value(MAILERSEND_SECRET_NAME)
+    api_key = secret_store.get_secret_value(_secret_name())
     if not api_key:
         logger.info("MailerSend API key not configured; skipping email send")
         return
@@ -29,7 +38,7 @@ def _send_email_sync(to_email: str, subject: str, text: str) -> None:
         "Content-Type": "application/json",
     }
     payload = {
-        "from": {"email": MAILERSEND_FROM, "name": "Opteryx Auth"},
+        "from": {"email": _from_address(), "name": "Opteryx Auth"},
         "to": [{"email": to_email}],
         "subject": subject,
         "text": text,

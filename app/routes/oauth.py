@@ -1,4 +1,3 @@
-import os
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -19,6 +18,7 @@ from app.logging_utils import get_logger
 
 from app.auth.refresh_tokens import create_oauth_refresh_token
 from app.auth.refresh_tokens import revoke_refresh_token
+from app.config_client import get_config
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
@@ -403,7 +403,7 @@ def introspect(token: str = Form(...), token_type_hint: Optional[str] = Form(Non
             token,
             pub_pem,
             algorithms=["RS256"],
-            audience=os.environ.get("DATA_AUDIENCE", "opteryx-api"),
+            audience=get_config("DATA_AUDIENCE", "opteryx-api"),
         )
         now = int(datetime.now(timezone.utc).timestamp())
         if claims.get("exp", 0) < now:
@@ -482,7 +482,7 @@ def userinfo(authorization: Optional[str] = Header(None)):
             token,
             pub_pem,
             algorithms=["RS256"],
-            audience=os.environ.get("DATA_AUDIENCE", "opteryx-api"),
+            audience=get_config("DATA_AUDIENCE", "opteryx-api"),
         )
         # Return a minimal userinfo set
         return {

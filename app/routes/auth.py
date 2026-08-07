@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import secrets
 from datetime import datetime
 from datetime import timedelta
@@ -22,12 +21,13 @@ from httpx_oauth.clients.google import GoogleOAuth2
 from app import secret_store
 from app import secrets as microsoft_secrets
 from app.auth.strategies import RSAJWTStrategy
+from app.config_client import get_config
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.docs import docs_metadata
 
 
 def _audience() -> str:
-    return os.environ.get("TOKEN_AUDIENCE", "opteryx")
+    return get_config("TOKEN_AUDIENCE", "opteryx")
 
 
 def get_jwt_strategy() -> RSAJWTStrategy:
@@ -502,7 +502,7 @@ def microsoft_authorize(
         raise HTTPException(status_code=500, detail="MICROSOFT_CLIENT_ID not configured")
 
     # Build redirect URI
-    redirect_uri = redirect_uri or os.environ.get(
+    redirect_uri = redirect_uri or get_config(
         "MICROSOFT_REDIRECT_URI", "https://authenticate.opteryx.app/auth/microsoft/callback"
     )
 
@@ -571,7 +571,7 @@ async def microsoft_callback(
     if not client_id or not client_secret:
         raise HTTPException(status_code=500, detail="Microsoft client credentials not configured")
 
-    redirect_uri = os.environ.get(
+    redirect_uri = get_config(
         "MICROSOFT_REDIRECT_URI", "https://authenticate.opteryx.app/auth/microsoft/callback"
     )
 

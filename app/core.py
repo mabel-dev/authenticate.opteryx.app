@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from app.logging_utils import get_logger
 
 from app import secret_store
+from app.config_client import get_config
 from app.policies import fetch_policies_for_principal
 
 if TYPE_CHECKING:  # pragma: no cover - import only for typing
@@ -66,7 +67,16 @@ def _detect_project() -> Optional[str]:
 
 
 _CLIENT_CACHE: dict = {}
-_CLIENT_CACHE_TTL = int(os.environ.get("CLIENT_CACHE_TTL", "60"))
+
+
+# Resolved per use, not at import. A module-level constant is evaluated
+# once at startup and then frozen for the life of the process, so config
+# changes would never reach it without a redeploy.
+def _client_cache_ttl() -> int:
+    return int(get_config("CLIENT_CACHE_TTL", "60"))
+
+
+
 _FIRESTORE_CLIENT: Optional["firestore.Client"] = None
 _FIRESTORE_CATALOGS_CLIENT: Optional["firestore.Client"] = None
 
@@ -164,7 +174,7 @@ def _lookup_billing_membership(identity: str) -> Optional[dict]:
 def _get_client_record(client_id: str) -> Optional[dict]:
     now = time.time()
     entry = _CLIENT_CACHE.get(client_id)
-    if entry and now - entry[1] < _CLIENT_CACHE_TTL:
+    if entry and now - entry[1] < _client_cache_ttl():
         return entry[0]
 
     db = _get_firestore_client()

@@ -14,13 +14,20 @@ import os
 import time
 from typing import Optional
 
+from app.config_client import get_config
 from app.logging_utils import get_logger
 
 logger = get_logger()
 
-# Cache TTL in seconds; default 60 seconds to balance freshness and API usage
-_MICROSOFT_SECRET_CACHE_TTL = int(os.environ.get("MICROSOFT_SECRET_CACHE_TTL", "60"))
 _cache: dict[str, tuple[Optional[str], float]] = {}
+
+
+# Cache TTL in seconds; default 60 seconds to balance freshness and API usage.
+# Resolved per use, not at import. A module-level constant is evaluated
+# once at startup and then frozen for the life of the process, so config
+# changes would never reach it without a redeploy.
+def _microsoft_secret_cache_ttl() -> int:
+    return int(get_config("MICROSOFT_SECRET_CACHE_TTL", "60"))
 
 
 def _get_cached(key: str) -> Optional[str]:
@@ -28,7 +35,8 @@ def _get_cached(key: str) -> Optional[str]:
     if not entry:
         return None
     val, ts = entry
-    if _MICROSOFT_SECRET_CACHE_TTL >= 0 and (time.time() - ts) > _MICROSOFT_SECRET_CACHE_TTL:
+    ttl = _microsoft_secret_cache_ttl()
+    if ttl >= 0 and (time.time() - ts) > ttl:
         # expired
         _cache.pop(key, None)
         return None
@@ -82,12 +90,12 @@ def get_microsoft_client_secret() -> Optional[str]:
 def get_microsoft_tenant() -> str:
     # Tenant defaults to 'common' if not found
     val = _resolve("microsoft-oauth-tenant-id", "MICROSOFT_TENANT", "ms_tenant")
-    return val or os.environ.get("MICROSOFT_TENANT", "common")
+    return val or get_config("MICROSOFT_TENANT", "common")
 
 
 def get_microsoft_scope() -> str:
     # Include 'User.Read' so that access tokens allow calling Microsoft Graph /me
-    return os.environ.get("MICROSOFT_SCOPE", "openid profile email offline_access User.Read")
+    return get_config("MICROSOFT_SCOPE", "openid profile email offline_access User.Read")
 
 
 def clear_cache() -> None:
