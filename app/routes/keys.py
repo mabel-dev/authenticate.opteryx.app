@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 
 from app.docs import docs_metadata
 
@@ -8,7 +8,7 @@ router = APIRouter(tags=["authentication"])
 
 @router.get(
     "/jwks",
-    response_class=ORJSONResponse,
+    response_class=JSONResponse,
     **docs_metadata(
         summary="Get signing keys",
         description="Returns the JSON Web Key Set used to verify access tokens issued by this service.",

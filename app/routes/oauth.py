@@ -11,7 +11,7 @@ from fastapi import Header
 from fastapi import HTTPException
 from fastapi import Request
 from fastapi import Response
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
 from jose import jwt
 from app.logging_utils import get_logger
@@ -576,7 +576,7 @@ def _well_known_metadata(base: str) -> Dict[str, Any]:
 
 @router.get(
     "/.well-known/oauth-authorization-server",
-    response_class=ORJSONResponse,
+    response_class=JSONResponse,
     **docs_metadata(
         public=False,
         summary="OAuth discovery document",
@@ -590,7 +590,7 @@ def oauth_discovery(request: Request):
 
 @router.get(
     "/.well-known/openid-configuration",
-    response_class=ORJSONResponse,
+    response_class=JSONResponse,
     **docs_metadata(
         public=False,
         summary="OpenID Connect discovery document",

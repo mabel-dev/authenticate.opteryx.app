@@ -1,5 +1,5 @@
 from fastapi import FastAPI
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from app.logging_utils import get_logger
 from app.logging_utils import set_log_name
 
@@ -11,7 +11,7 @@ set_log_name("opteryx.auth")
 logger = get_logger()
 logger.setLevel(5)
 
-service = FastAPI(title="Opteryx Auth Service", default_response_class=ORJSONResponse)
+service = FastAPI(title="Opteryx Auth Service", default_response_class=JSONResponse)
 
 # Configure CORS (reads from environment variables)
 configure_cors(service)
