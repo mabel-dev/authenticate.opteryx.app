@@ -68,16 +68,30 @@ that are unchanged by this work — same set before and after.
 
 ### Firestore indexes
 
-Not defined in this repo, and **being recreated by hand as part of this
-migration** rather than relied on to carry over.
+Not defined in this repo. **Expected action: none** — verify rather than
+recreate.
 
-What needs to exist: the `identities` subcollection is queried by
-`email` + `provider` (`app/routes/auth.py`), so it needs that composite index
-as a collection-group index. The two new subcollection names, `auth_tokens`
-and `refresh_tokens`, are only ever `stream()`ed without filters and need no
-index. Have the `identities` index built and serving *before* the window —
-a composite index build on a large collection is not instant, and the OAuth
-callbacks fail without it.
+The service issues exactly one query needing a composite index: the OAuth
+callbacks match an identity on `email` + `provider`
+(`app/routes/auth.py`, three call sites), which needs
+`identities (email ASC, provider ASC)` at **COLLECTION** scope. Composite
+indexes are keyed on collection *id*, not document path, so moving
+`identities` from under `auth_clients/{id}` to under `clients/{id}` leaves the
+existing index applying unchanged.
+
+Nothing else needs one. `auth_tokens` and `refresh_tokens` are only ever
+`stream()`ed unfiltered; `oauth_refresh_tokens` and the `access` collection
+group filter on a single field, which Firestore indexes automatically; the
+`members` collection group is billing.opteryx's data and is untouched.
+
+Confirm before the window:
+
+```bash
+gcloud firestore indexes composite list --format="table(name.basename(),queryScope,fields)"
+```
+
+An index in `CREATING` state is not usable — it must be **serving** at T+0 or
+every OAuth login fails.
 
 ## 3. Rollback position
 
@@ -239,7 +253,7 @@ since the copy is idempotent.
 | A missed code path still reads a legacy collection | `tests/test_firestore_paths.py` pins every request-path read/write; `grep -rn 'auth_clients\|refresh-tokens' app/` returns only `firestore_paths.py` |
 | Writes land during the copy and are lost | The freeze (§4) is what the window buys; the delta copy runs entirely inside it |
 | Copy is partial | `--verify` gates the cutover; `--delete-legacy` re-verifies before deleting |
-| `identities` composite index missing or still building at cutover | Being recreated by hand; must be **serving**, not building, before T+0 — OAuth callbacks fail without it |
+| `identities` composite index missing or still building at cutover | Carries over automatically (indexes key on collection id, not path); confirmed serving at T-24h — OAuth callbacks fail without it |
 | Window overruns 30 min | The expensive part (pre-copy) is outside the window; if the delta copy is still running at T+20, abort to §6 and retry another day with a fresher pre-copy |
 | Orphaned refresh tokens (`username` with no client record) | Reported by name at copy time; copied rather than dropped |
 | A `users/*` document turns out to hold real fields | Reported by name at copy time, starting from the T-24h dry run — inspect before cutting over |
