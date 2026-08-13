@@ -12,6 +12,7 @@ from app.logging_utils import get_logger
 
 from app import secret_store
 from app.config_client import get_config
+from app.firestore_paths import client_ref
 from app.policies import fetch_policies_for_principal
 
 if TYPE_CHECKING:  # pragma: no cover - import only for typing
@@ -179,7 +180,7 @@ def _get_client_record(client_id: str) -> Optional[dict]:
 
     db = _get_firestore_client()
 
-    doc = db.collection("auth_clients").document(client_id).get()
+    doc = client_ref(db, client_id).get()
     if doc.exists:
         data = doc.to_dict()
         _CLIENT_CACHE[client_id] = (data, now)
@@ -415,7 +416,7 @@ def create_user_access_token(
             policies = []
 
     # Mirror create_access_token(): pull scope/entitlement off the same
-    # auth_clients record so user-issued tokens carry them too. This was
+    # client record so user-issued tokens carry them too. This was
     # previously omitted here, so tokens from this (refresh/PAT) flow never
     # carried entitlements (e.g. data_admin) even when the record had them.
     rec = _get_client_record(username) or {}

@@ -221,7 +221,7 @@ async def test_verify_credential_success(mock_firestore, monkeypatch):
             mock_client_doc = MockFirestoreDoc(exists=True)
             mock_client_doc.collection = lambda subcol: (
                 mock_get_client_collection(client_id)
-                if subcol == "credentials"
+                if subcol == "auth_tokens"
                 else MockFirestoreCollection()
             )
             mock_clients._docs[client_id] = mock_client_doc
@@ -279,7 +279,7 @@ async def test_verify_credential_wrong_secret(mock_firestore, monkeypatch):
             mock_client_doc = MockFirestoreDoc(exists=True)
             mock_client_doc.collection = lambda subcol: (
                 mock_get_client_collection(client_id)
-                if subcol == "credentials"
+                if subcol == "auth_tokens"
                 else MockFirestoreCollection()
             )
             mock_clients._docs[client_id] = mock_client_doc
@@ -336,7 +336,7 @@ async def test_verify_credential_expired(mock_firestore, monkeypatch):
             mock_client_doc = MockFirestoreDoc(exists=True)
             mock_client_doc.collection = lambda subcol: (
                 mock_get_client_collection(client_id)
-                if subcol == "credentials"
+                if subcol == "auth_tokens"
                 else MockFirestoreCollection()
             )
             mock_clients._docs[client_id] = mock_client_doc
@@ -396,7 +396,7 @@ async def test_list_credentials(mock_firestore, monkeypatch):
             mock_client_doc = MockFirestoreDoc(exists=True)
             mock_client_doc.collection = lambda subcol: (
                 mock_get_client_collection(client_id)
-                if subcol == "credentials"
+                if subcol == "auth_tokens"
                 else MockFirestoreCollection()
             )
             mock_clients._docs[client_id] = mock_client_doc
@@ -450,7 +450,7 @@ async def test_revoke_credential(mock_firestore, monkeypatch):
             mock_clients = MockFirestoreCollection()
             mock_client_doc = MockFirestoreDoc(exists=True)
             mock_client_doc.collection = lambda subcol: (
-                credentials_collection if subcol == "credentials" else MockFirestoreCollection()
+                credentials_collection if subcol == "auth_tokens" else MockFirestoreCollection()
             )
             mock_clients._docs[client_id] = mock_client_doc
             return mock_clients

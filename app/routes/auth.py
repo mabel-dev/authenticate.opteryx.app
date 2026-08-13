@@ -22,6 +22,8 @@ from app import secret_store
 from app import secrets as microsoft_secrets
 from app.auth.strategies import RSAJWTStrategy
 from app.config_client import get_config
+from app.firestore_paths import IDENTITIES
+from app.firestore_paths import clients_ref
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.docs import docs_metadata
 
@@ -120,12 +122,12 @@ async def google_callback(
     db = _get_firestore_client()
 
     # Search for identity document across all clients
-    # Structure: /auth_clients/{client_id}/identities/{identity_id}
-    clients_ref = db.collection("auth_clients")
+    # Structure: /clients/{client_id}/identities/{identity_id}
+    client_records = clients_ref(db)
     client_id = None
 
-    for client_doc in clients_ref.stream():
-        identities_ref = client_doc.reference.collection("identities")
+    for client_doc in client_records.stream():
+        identities_ref = client_doc.reference.collection(IDENTITIES)
         for identity_doc in (
             identities_ref.where("email", "==", email).where("provider", "==", "google").stream()
         ):
@@ -321,11 +323,11 @@ async def github_callback(
 
     # Look up identity in Firestore
     db = _get_firestore_client()
-    clients_ref = db.collection("auth_clients")
+    client_records = clients_ref(db)
     client_id = None
 
-    for client_doc in clients_ref.stream():
-        identities_ref = client_doc.reference.collection("identities")
+    for client_doc in client_records.stream():
+        identities_ref = client_doc.reference.collection(IDENTITIES)
         for identity_doc in (
             identities_ref.where("email", "==", email).where("provider", "==", "github").stream()
         ):
@@ -747,11 +749,11 @@ async def microsoft_callback(
 
     db = _get_firestore_client()
 
-    clients_ref = db.collection("auth_clients")
+    client_records = clients_ref(db)
     client_id_found = None
 
-    for client_doc in clients_ref.stream():
-        identities_ref = client_doc.reference.collection("identities")
+    for client_doc in client_records.stream():
+        identities_ref = client_doc.reference.collection(IDENTITIES)
         for identity_doc in (
             identities_ref.where("email", "==", email).where("provider", "==", "microsoft").stream()
         ):

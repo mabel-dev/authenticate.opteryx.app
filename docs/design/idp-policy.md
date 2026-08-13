@@ -75,7 +75,7 @@ sessions issued under the old one (§4.3).
 Already carries `identity`, `status`, `role`, `eligible_at`. No change needed;
 `_lookup_billing_membership` returns the whole doc plus `_account_id`.
 
-### `auth_clients/{client_id}` — two new denormalised fields
+### `clients/{client_id}` — two new denormalised fields
 
 Written by billing.opteryx in the same transaction that writes `idp_policy`,
 for every active member of the account:
@@ -91,7 +91,7 @@ This exists purely so the enforcement path can tell "no policy" apart from
 "could not read the policy" — see §4.4. The record is already fetched and
 cached by `_get_client_record` (`app/core.py:173`), so this costs nothing.
 
-### `auth_clients/{client_id}/identities/{identity_id}` — verified IdP claims
+### `clients/{client_id}/identities/{identity_id}` — verified IdP claims
 
 Currently holds `email`, `provider`, `last_authenticated_at`. Add the claims
 we verify at sign-in:
@@ -109,7 +109,7 @@ we verify at sign-in:
 `idp_subject` + `idp_tenant` is the correct identity key. Email is not — see
 §6.
 
-### `users/{username}/refresh-tokens/{jti}` — bind the session to its assertion
+### `clients/{client_id}/refresh_tokens/{jti}` — bind the session to its assertion
 
 The doc already stores `idp` (`app/auth/refresh_tokens.py:73`). Add:
 
@@ -404,7 +404,7 @@ policy.opteryx exists — so the reasoning matters:
   already exists as `_require_billing_admin`
   (billing.opteryx `app/routes/v1/accounts.py:65`). policy.opteryx has no
   concept of a billing admin and would have to grow one.
-- The `idp_bound` denormalisation onto `auth_clients` (§1) must be written in
+- The `idp_bound` denormalisation onto `clients` (§1) must be written in
   the same transaction as the policy, and billing.opteryx is already the writer
   of member state.
 
@@ -499,7 +499,7 @@ echoes the full allowlist back to an unauthenticated caller.
 - `app/routes/v1/domains.py` — new, or fold into the above. Verification via
   DNS TXT record containing an account-scoped token.
 - `app/routes/v1/members.py` — when a member is added to a policy-bound
-  account, write `idp_bound` onto their `auth_clients` record; when removed,
+  account, write `idp_bound` onto their `clients` record; when removed,
   clear it. This is the propagation half of §4.4 and is easy to forget, which
   is how you get a member whose restriction silently does not apply.
 - Bump `idp_policy.version` and optionally revoke sessions on every write

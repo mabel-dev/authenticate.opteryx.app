@@ -17,6 +17,8 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
 from app.core import _get_firestore_client
+from app.firestore_paths import auth_token_ref
+from app.firestore_paths import auth_tokens_ref
 
 # Argon2 hasher with secure defaults
 _ph = PasswordHasher()
@@ -72,9 +74,7 @@ async def create_credential(
 
     # Store in Firestore
     db = _get_firestore_client()
-    doc_ref = (
-        db.collection("clients").document(client_id).collection("credentials").document(cred_id)
-    )
+    doc_ref = auth_token_ref(db, client_id, cred_id)
 
     metadata = {
         "type": credential_type,
@@ -107,9 +107,7 @@ async def verify_credential(
         Credential metadata dict if valid, None otherwise
     """
     db = _get_firestore_client()
-    doc_ref = (
-        db.collection("clients").document(client_id).collection("credentials").document(cred_id)
-    )
+    doc_ref = auth_token_ref(db, client_id, cred_id)
     doc = doc_ref.get()
 
     if not doc.exists:
@@ -160,7 +158,7 @@ async def verify_any_credential(
         Credential metadata dict if valid, None otherwise
     """
     db = _get_firestore_client()
-    creds_ref = db.collection("clients").document(client_id).collection("credentials")
+    creds_ref = auth_tokens_ref(db, client_id)
 
     now = _now()
     for doc in creds_ref.stream():
@@ -202,7 +200,7 @@ async def list_credentials(client_id: str) -> list[dict]:
         List of credential metadata dicts (excluding secret_hash)
     """
     db = _get_firestore_client()
-    creds_ref = db.collection("clients").document(client_id).collection("credentials")
+    creds_ref = auth_tokens_ref(db, client_id)
 
     credentials = []
     for doc in creds_ref.stream():
@@ -233,9 +231,7 @@ async def revoke_credential(client_id: str, cred_id: str) -> bool:
         True if credential was found and deleted, False if not found
     """
     db = _get_firestore_client()
-    doc_ref = (
-        db.collection("clients").document(client_id).collection("credentials").document(cred_id)
-    )
+    doc_ref = auth_token_ref(db, client_id, cred_id)
     doc = doc_ref.get()
 
     if not doc.exists:
@@ -255,7 +251,7 @@ async def cleanup_expired_credentials(client_id: str) -> int:
         Number of credentials deleted
     """
     db = _get_firestore_client()
-    creds_ref = db.collection("clients").document(client_id).collection("credentials")
+    creds_ref = auth_tokens_ref(db, client_id)
 
     now = _now()
     count = 0

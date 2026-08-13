@@ -145,7 +145,7 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
 
     class FakeDB:
         def collection(self, name):
-            if name == "auth_clients":
+            if name == "clients":
                 return FakeClientsCollection()
             raise AssertionError("unexpected collection: " + name)
 
@@ -285,7 +285,7 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
 
     class FakeDB:
         def collection(self, name):
-            if name == "auth_clients":
+            if name == "clients":
                 return FakeClientsCollection()
             raise AssertionError("unexpected collection: " + name)
 
@@ -446,7 +446,7 @@ def test_microsoft_callback_onboarding(monkeypatch):
 
     class FakeDBEmpty:
         def collection(self, name):
-            if name == "auth_clients":
+            if name == "clients":
                 return FakeClientsCollectionEmpty()
 
             class Dummy:

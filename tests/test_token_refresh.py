@@ -164,8 +164,8 @@ async def test_rotate_refresh_token_success(mock_firestore, mock_keys, monkeypat
     jti = decoded["jti"]
 
     # Manually set up the Firestore document with sequence 0
-    users_collection = mock_firestore.collection("users")
-    user_doc = users_collection.document(username)
+    clients_collection = mock_firestore.collection("clients")
+    user_doc = clients_collection.document(username)
     refresh_tokens_collection = MockFirestoreCollection()
     refresh_tokens_collection._docs[jti] = {
         "jti": jti,
@@ -179,7 +179,7 @@ async def test_rotate_refresh_token_success(mock_firestore, mock_keys, monkeypat
 
     # Mock the collection method to return our refresh_tokens collection
     def mock_collection(name):
-        if name == "refresh-tokens":
+        if name == "refresh_tokens":
             return refresh_tokens_collection
         return MockFirestoreCollection()
 
@@ -256,8 +256,8 @@ async def test_rotate_refresh_token_reuse_detection(mock_firestore, mock_keys, m
     jti = decoded["jti"]
 
     # Set up Firestore with sequence=5 (simulating already rotated 5 times)
-    users_collection = mock_firestore.collection("users")
-    user_doc = users_collection.document(username)
+    clients_collection = mock_firestore.collection("clients")
+    user_doc = clients_collection.document(username)
     refresh_tokens_collection = MockFirestoreCollection()
     refresh_tokens_collection._docs[jti] = {
         "jti": jti,
@@ -270,7 +270,7 @@ async def test_rotate_refresh_token_reuse_detection(mock_firestore, mock_keys, m
     }
 
     def mock_collection(name):
-        if name == "refresh-tokens":
+        if name == "refresh_tokens":
             return refresh_tokens_collection
         return MockFirestoreCollection()
 
@@ -416,8 +416,8 @@ async def test_revoke_refresh_token(mock_firestore, mock_keys, monkeypatch):
     jti = decoded["jti"]
 
     # Manually add to Firestore
-    users_collection = mock_firestore.collection("users")
-    user_doc = users_collection.document(username)
+    clients_collection = mock_firestore.collection("clients")
+    user_doc = clients_collection.document(username)
     refresh_tokens_collection = MockFirestoreCollection()
     refresh_tokens_collection._docs[jti] = {
         "jti": jti,
@@ -427,7 +427,7 @@ async def test_revoke_refresh_token(mock_firestore, mock_keys, monkeypatch):
     }
 
     def mock_collection(name):
-        if name == "refresh-tokens":
+        if name == "refresh_tokens":
             return refresh_tokens_collection
         return MockFirestoreCollection()
 

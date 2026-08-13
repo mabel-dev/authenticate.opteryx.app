@@ -30,7 +30,7 @@ def main():
     secret_hash = ph.hash(secret)
 
     db = firestore.Client()
-    db.collection("auth_clients").document(client_id).set(
+    db.collection("clients").document(client_id).set(
         {
             "secret_hash": secret_hash,
             "status": "not-activated",

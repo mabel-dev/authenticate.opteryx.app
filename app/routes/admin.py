@@ -12,6 +12,7 @@ from app.logging_utils import get_logger
 from app.core import _get_firestore_client
 from app.core import _require_admin
 from app.docs import docs_metadata
+from app.firestore_paths import client_ref
 from app.validation import validate_client_id
 
 logger = get_logger()
@@ -48,7 +49,7 @@ def admin_reset(
     db = _get_firestore_client()
 
     logger.info(f"admin_reset: updating secret_hash for {client_id} in Firestore")
-    doc_ref = db.collection("auth_clients").document(client_id)
+    doc_ref = client_ref(db, client_id)
     doc_ref.update(
         {
             "secret_hash": secret_hash,
@@ -89,7 +90,7 @@ def admin_set_status(
         raise HTTPException(status_code=400, detail=f"invalid status; allowed: {allowed}")
     db = _get_firestore_client()
     logger.info(f"admin_set_status: updating status for {client_id} to {status}")
-    db.collection("auth_clients").document(client_id).update(
+    client_ref(db, client_id).update(
         {"status": status, "updated_at": firestore.SERVER_TIMESTAMP}
     )  # type: ignore
     logger.info(f"admin_set_status: firestore update succeeded for {client_id}")

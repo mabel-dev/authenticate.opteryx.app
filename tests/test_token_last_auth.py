@@ -52,7 +52,7 @@ def test_token_updates_last_authenticated(monkeypatch):
 
     class FakeDB:
         def collection(self, name):
-            assert name == "auth_clients"
+            assert name == "clients"
             return FakeCollection()
 
     monkeypatch.setattr("app.routes.token._get_firestore_client", lambda: FakeDB())

@@ -33,7 +33,7 @@ class DummyCollection:
 
 class DummyDB:
     def __init__(self):
-        self._collections = {"auth_clients": DummyCollection()}
+        self._collections = {"clients": DummyCollection()}
 
     def collection(self, name):
         return self._collections[name]
@@ -60,7 +60,7 @@ def test_admin_register_with_scopes(monkeypatch):
     headers = {"x-admin-token": "admin-secret"}
     resp = client.post("/v1/admin/register", data=data, headers=headers)
     assert resp.status_code == 200
-    stored = dummy_db.collection("auth_clients").document("my-client").data
+    stored = dummy_db.collection("clients").document("my-client").data
     assert stored is not None
     assert stored.get("scopes") == ["read", "write"]
     assert stored.get("worker") == ""
@@ -74,7 +74,7 @@ def test_admin_register_fails_if_already_exists(monkeypatch):
 
     dummy_db = DummyDB()
     # create pre-existing doc
-    doc = dummy_db.collection("auth_clients").document("my-client")
+    doc = dummy_db.collection("clients").document("my-client")
     doc.exists = True
     doc.data = {"secret_hash": "abc"}
     monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
@@ -106,6 +106,6 @@ def test_admin_register_with_worker(monkeypatch):
     headers = {"x-admin-token": "admin-secret"}
     resp = client.post("/v1/admin/register", data=data, headers=headers)
     assert resp.status_code == 200
-    stored = dummy_db.collection("auth_clients").document("my-client-2").data
+    stored = dummy_db.collection("clients").document("my-client-2").data
     assert stored is not None
     assert stored.get("worker") == "w-123"

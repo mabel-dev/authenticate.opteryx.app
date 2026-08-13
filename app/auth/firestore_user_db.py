@@ -2,6 +2,18 @@
 
 Stores users in the `users` collection. OAuth provider links are embedded in the
 `providers` array on the user document to satisfy BaseOAuthAccountMixin.
+
+UNUSED, AND POINTING AT A DELETED COLLECTION. Its only importer is
+`app/auth/manager.py`, which no mounted router pulls in (see
+`app/routes/__init__.py`), so nothing in the request path reaches this class
+and it appears never to have written a document in production: `users` held
+only the refresh-token sessions, keyed by username.
+
+The `users` collection has been deleted. Accounts now live at
+`clients/{client_id}` and sessions at `clients/{client_id}/refresh_tokens/{jti}`
+(see `app/firestore_paths.py`). Note that this class also keys by `uuid4()`
+rather than by the `client_id` the rest of the service uses. Do not wire it up
+again without porting it onto `app.firestore_paths` and reconciling that.
 """
 
 from __future__ import annotations

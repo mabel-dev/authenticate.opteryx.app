@@ -8,6 +8,7 @@ from app.logging_utils import get_logger
 from pydantic import BaseModel
 
 from app import client_credentials
+from app.firestore_paths import client_ref
 from app.auth.refresh_tokens import rotate_refresh_token
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
@@ -159,7 +160,7 @@ async def token_endpoint(
                 ts = _firestore.SERVER_TIMESTAMP
                 db = _get_firestore_client()
                 try:
-                    db.collection("auth_clients").document(client_id).update(
+                    client_ref(db, client_id).update(
                         {"last_authenticated_at": ts}
                     )
                 except Exception as exc:

@@ -68,7 +68,7 @@ class DummyCollection:
 class DummyDB:
     def __init__(self):
         self._collections = {
-            "auth_clients": DummyCollection(),
+            "clients": DummyCollection(),
             "oauth_authorization_codes": DummyCollection(),
             "oauth_refresh_tokens": DummyCollection(),
         }
@@ -96,7 +96,7 @@ def test_admin_register_accepts_redirect_uris(monkeypatch):
     headers = {"x-admin-token": "admin-secret"}
     resp = client.post("/v1/admin/register", data=data, headers=headers)
     assert resp.status_code == 200
-    stored = dummy_db.collection("auth_clients").document("my-client").data
+    stored = dummy_db.collection("clients").document("my-client").data
     assert stored is not None
     assert stored.get("redirect_uris") == [
         "https://app.example/callback",

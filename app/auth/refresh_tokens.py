@@ -2,7 +2,7 @@
 
 This module manages refresh tokens using:
 - JWT tokens with jti (unique token id) and seq (sequence number) claims
-- Firestore documents at users/{username}/refresh-tokens/{jti}
+- Firestore documents at clients/{client_id}/refresh_tokens/{jti}
 - In-document sequence tracking (incremented atomically on rotation)
 - Delete-based revocation (no flags)
 - Reuse detection (seq mismatch triggers full revocation)
@@ -18,6 +18,8 @@ from jose import JWTError
 from jose import jwt
 
 from app.core import _get_firestore_client
+from app.firestore_paths import refresh_token_ref
+from app.firestore_paths import refresh_tokens_ref
 from app.keys import ensure_key_for_date
 from app.keys import get_private_pem_for_date
 from app.keys import public_pem_for_date
@@ -61,7 +63,7 @@ async def create_refresh_token(
 
     # Store metadata in Firestore first
     db = _get_firestore_client()
-    doc_ref = db.collection("users").document(username).collection("refresh-tokens").document(jti)
+    doc_ref = refresh_token_ref(db, username, jti)
 
     doc_ref.set(
         {
@@ -165,7 +167,7 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
 
     # Read document, verify sequence, and update
     db = _get_firestore_client()
-    doc_ref = db.collection("users").document(username).collection("refresh-tokens").document(jti)
+    doc_ref = refresh_token_ref(db, username, jti)
 
     from app.logging_utils import get_logger
 
@@ -255,7 +257,7 @@ async def revoke_refresh_token(username: str, jti: str) -> None:
         jti: Token ID to revoke
     """
     db = _get_firestore_client()
-    doc_ref = db.collection("users").document(username).collection("refresh-tokens").document(jti)
+    doc_ref = refresh_token_ref(db, username, jti)
     doc_ref.delete()
 
 
@@ -266,7 +268,7 @@ def _revoke_all_user_tokens(username: str) -> None:
         username: User identifier
     """
     db = _get_firestore_client()
-    tokens_ref = db.collection("users").document(username).collection("refresh-tokens")
+    tokens_ref = refresh_tokens_ref(db, username)
 
     # Delete all documents in batch
     batch = db.batch()
@@ -285,7 +287,7 @@ async def list_user_refresh_tokens(username: str) -> list[dict]:
         List of token metadata dicts
     """
     db = _get_firestore_client()
-    tokens_ref = db.collection("users").document(username).collection("refresh-tokens")
+    tokens_ref = refresh_tokens_ref(db, username)
 
     tokens = []
     for doc in tokens_ref.stream():
