@@ -48,6 +48,13 @@ from app.firestore_paths import REFRESH_TOKENS  # noqa: E402
 # Firestore caps a write batch at 500 operations.
 BATCH_LIMIT = 400
 
+# `auth_clients` is shared across the fleet. These are the subcollections known
+# at the time of writing -- `identities` is this service's, the other two belong
+# to agent.opteryx and jobs.opteryx. The copy discovers subcollections at
+# runtime and does not depend on this list; it exists so that anything new shows
+# up in the report instead of moving silently.
+KNOWN_SUBCOLLECTIONS = frozenset({IDENTITIES, "llm_providers", "variables"})
+
 
 class Batcher:
     """Accumulates writes and commits them in Firestore-sized batches."""
@@ -101,22 +108,36 @@ def _stream(ref) -> Iterator:
 # ---------------------------------------------------------------------------
 
 
-def copy_accounts(db, batcher: Batcher) -> tuple[int, int]:
-    """auth_clients/{id} (+ identities) -> clients/{id} (+ identities)."""
+def _copy_subtree(source_doc, target_doc, batcher: Batcher, counts: dict) -> None:
+    """Recursively copy every subcollection of `source_doc` onto `target_doc`.
+
+    Deliberately discovers subcollections at runtime rather than naming them.
+    `auth_clients` is shared: authenticate.opteryx owns `identities`, but
+    agent.opteryx keeps `llm_providers` there and jobs.opteryx keeps
+    `variables`. Hardcoding the list drops whichever collection the author did
+    not know about -- and `--delete-legacy` would then destroy it.
+    """
+    for subcol in source_doc.collections():
+        name = subcol.id
+        for doc in _stream(subcol):
+            target = target_doc.collection(name).document(doc.id)
+            batcher.set(target, doc.to_dict() or {})
+            counts[name] = counts.get(name, 0) + 1
+            _copy_subtree(doc.reference, target, batcher, counts)
+
+
+def copy_accounts(db, batcher: Batcher) -> tuple[int, dict]:
+    """auth_clients/{id} and all of its subcollections -> clients/{id}."""
     accounts = 0
-    identities = 0
+    counts: dict = {}
 
     for legacy in _stream(db.collection(LEGACY_CLIENTS)):
-        client_id = legacy.id
-        target = db.collection(CLIENTS).document(client_id)
+        target = db.collection(CLIENTS).document(legacy.id)
         batcher.set(target, legacy.to_dict() or {})
         accounts += 1
+        _copy_subtree(legacy.reference, target, batcher, counts)
 
-        for identity in _stream(legacy.reference.collection(IDENTITIES)):
-            batcher.set(target.collection(IDENTITIES).document(identity.id), identity.to_dict() or {})
-            identities += 1
-
-    return accounts, identities
+    return accounts, counts
 
 
 def copy_credentials(db, batcher: Batcher) -> int:
@@ -178,9 +199,16 @@ def run_copy(db, dry_run: bool) -> None:
     mode = "DRY RUN -- no writes" if dry_run else "COPYING"
     _log(f"=== {mode} ===")
 
-    accounts, identities = copy_accounts(db, batcher)
+    accounts, subcollections = copy_accounts(db, batcher)
     _log(f"  {LEGACY_CLIENTS}/*                 -> {CLIENTS}/*                  {accounts} accounts")
-    _log(f"  {LEGACY_CLIENTS}/*/{IDENTITIES}/*  -> {CLIENTS}/*/{IDENTITIES}/*   {identities} identities")
+    for name in sorted(subcollections):
+        _log(f"  {LEGACY_CLIENTS}/*/{name}/*  -> {CLIENTS}/*/{name}/*   {subcollections[name]} documents")
+
+    unknown = sorted(set(subcollections) - KNOWN_SUBCOLLECTIONS)
+    if unknown:
+        _log("")
+        _log(f"  NOTE: subcollection(s) not owned by this service were copied: {', '.join(unknown)}")
+        _log("  Whichever service owns them must be cut over in the same window.")
 
     credentials = copy_credentials(db, batcher)
     _log(f"  {CLIENTS}/*/{LEGACY_CREDENTIALS}/* -> {CLIENTS}/*/{AUTH_TOKENS}/*  {credentials} credentials")
@@ -234,6 +262,14 @@ def _count(ref) -> int:
     return sum(1 for _ in _stream(ref))
 
 
+def _count_subtree(doc_ref, counts: dict) -> None:
+    """Tally every document beneath `doc_ref`, keyed by subcollection name."""
+    for subcol in doc_ref.collections():
+        for doc in _stream(subcol):
+            counts[subcol.id] = counts.get(subcol.id, 0) + 1
+            _count_subtree(doc.reference, counts)
+
+
 def run_verify(db) -> bool:
     _log("=== VERIFY ===")
     ok = True
@@ -251,20 +287,33 @@ def run_verify(db) -> bool:
         _count(db.collection(CLIENTS)),
     )
 
-    src_identities = 0
+    # Counted per subcollection name, discovered rather than assumed, so a
+    # subcollection owned by another service cannot pass verification by
+    # being invisible to it.
+    src_subs: dict = {}
     for legacy in _stream(db.collection(LEGACY_CLIENTS)):
-        src_identities += _count(legacy.reference.collection(IDENTITIES))
-    dst_identities = 0
+        _count_subtree(legacy.reference, src_subs)
+
+    dst_subs: dict = {}
     src_credentials = 0
     dst_credentials = 0
     dst_refresh = 0
     for parent in db.collection(CLIENTS).list_documents():
-        dst_identities += _count(parent.collection(IDENTITIES))
+        _count_subtree(parent, dst_subs)
         src_credentials += _count(parent.collection(LEGACY_CREDENTIALS))
         dst_credentials += _count(parent.collection(AUTH_TOKENS))
         dst_refresh += _count(parent.collection(REFRESH_TOKENS))
 
-    compare("identities", src_identities, dst_identities)
+    # The destination also holds the two renamed subcollections and, until
+    # --delete-legacy runs, the legacy `credentials` they came from. None of
+    # the three has a counterpart under that name on the source side; they are
+    # compared separately below.
+    for name in (AUTH_TOKENS, REFRESH_TOKENS, LEGACY_CREDENTIALS):
+        dst_subs.pop(name, None)
+
+    for name in sorted(set(src_subs) | set(dst_subs)):
+        compare(f"{name}", src_subs.get(name, 0), dst_subs.get(name, 0))
+
     compare("credentials -> auth_tokens", src_credentials, dst_credentials)
 
     src_refresh = 0
@@ -282,6 +331,14 @@ def run_verify(db) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _delete_subtree(doc_ref, batcher: Batcher) -> None:
+    """Delete every document beneath `doc_ref`, whoever owns it."""
+    for subcol in doc_ref.collections():
+        for doc in _stream(subcol):
+            _delete_subtree(doc.reference, batcher)
+            batcher.delete(doc.reference)
+
+
 def run_delete_legacy(db, dry_run: bool, confirm: Optional[str]) -> int:
     if not dry_run and confirm != "DELETE":
         _log("Refusing to delete: re-run with --confirm DELETE")
@@ -296,8 +353,7 @@ def run_delete_legacy(db, dry_run: bool, confirm: Optional[str]) -> int:
     _log("=== DELETING LEGACY PATHS ===")
 
     for legacy in _stream(db.collection(LEGACY_CLIENTS)):
-        for identity in _stream(legacy.reference.collection(IDENTITIES)):
-            batcher.delete(identity.reference)
+        _delete_subtree(legacy.reference, batcher)
         batcher.delete(legacy.reference)
 
     for parent in db.collection(CLIENTS).list_documents():

@@ -41,6 +41,66 @@ document that carries fields of its own. Expected output is none. If the
 T-24h dry run lists any, inspect them before cutting over — their fields are
 not copied anywhere and `--delete-legacy` will remove them.
 
+## 1a. This is a fleet migration, not a service migration
+
+`auth_clients` is **shared**. Seven other services read it directly out of the
+same `(default)` database, several of them writing. None of this is reachable
+from this repo's code, and all of it breaks the moment the collection is
+renamed. Every one of these must ship its own path change and cut over in the
+same window.
+
+| Service | What it does with the collection |
+| --- | --- |
+| **register.opteryx** | **Writes** `auth_clients/{username}` and `identities` — this is where accounts are created (`app/routes/register.py`, `app/routes/account.py`) |
+| **control.opteryx** | **Writes** `idp_bound` onto `auth_clients/{identity}` (`app/idp_policy.py`); reads it back for policy decisions |
+| **agent.opteryx** | Owns the `auth_clients/{identity}/llm_providers/{provider}` subcollection and a `default_llm_provider` field on the parent (`app/llm_credentials.py`) |
+| **jobs.opteryx** | Owns the `auth_clients/{identity}/variables/{name}` subcollection (`app/variables.py`); also reads the account record (`app/adapters/firestore_adapter.py`) |
+| **policy.opteryx** | Reads `auth_clients/{identity}`, then falls back to `users/{identity}` and a `users` query by `email` (`app/routes/v1/access.py`) |
+| **worker.opteryx** | Reads the account record (`app/adapters/firestore_adapter.py`) |
+| **xb500.opteryx** | Exports the whole collection to GCS/Iceberg (`app/operations/extract_firestore_auth_clients.py`) |
+
+Two consequences worth stating plainly:
+
+**The account document has three writers, not one.** authenticate.opteryx,
+register.opteryx and control.opteryx all write `auth_clients/{id}`. Freezing
+only this service does not freeze the data — a registration landing during the
+window writes to the collection being copied. Every writer needs to be frozen,
+not just this one.
+
+**`auth_clients` has three subcollections, not one.** `identities` is this
+service's; `llm_providers` belongs to agent.opteryx and `variables` to
+jobs.opteryx. The migration therefore copies subcollections **discovered at
+runtime** rather than from a hardcoded list, and reports any name it does not
+recognise. An earlier draft copied only `identities`, which would have left the
+other two behind and then deleted them at `--delete-legacy`.
+
+**`policy.opteryx` reads `users/{identity}` directly**, on the belief that OAuth
+identities are UUID-keyed documents there with `email` as a secondary lookup.
+That contradicts `users` being nothing but refresh-token parents. One of the two
+is wrong. The T-24h dry run settles it — it reports any `users/*` document that
+carries fields. Resolve this before scheduling the window, because if those
+documents do exist, policy.opteryx loses its fallback lookup when `users` is
+deleted.
+
+### Sequencing
+
+The 30-minute budget covers *the fleet*, not this service. Practical shape:
+
+1. Every affected service merges its path change and stages a no-traffic
+   revision **before** the window. They are all one-line changes against a
+   shared constant; do them together.
+2. Freeze the writers first — at minimum authenticate, register and control.
+3. Copy, verify, then cut all services over.
+4. Read-only consumers (worker, policy, xb500) can follow, but they are broken
+   between the copy and their own deploy, so keep the gap short.
+
+If that is more than fits one window, the alternative is a **dual-read**
+transition: teach every consumer to try `clients/{id}` and fall back to
+`auth_clients/{id}`, ship that everywhere first, then migrate the data with no
+outage at all, then remove the fallback. It is more code and two more deploys
+per service, but it removes the coordinated-window requirement entirely. Worth
+considering given seven services are involved.
+
 ## 2. Code changes (merged before the window)
 
 All Firestore paths now come from `app/firestore_paths.py`. No request-path

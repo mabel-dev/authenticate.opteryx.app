@@ -62,6 +62,19 @@ class FakeDoc:
     def collection(self, name):
         return FakeCollection(self._store, f"{self.path}/{name}")
 
+    def collections(self):
+        """Subcollection names directly beneath this document."""
+        prefix = self.path + "/"
+        seen = []
+        for path in self._store.docs:
+            if not path.startswith(prefix):
+                continue
+            rest = path[len(prefix) :].split("/")
+            if len(rest) >= 2 and rest[0] not in seen:
+                seen.append(rest[0])
+        for name in sorted(seen):
+            yield FakeCollection(self._store, f"{self.path}/{name}")
+
     def set(self, data, merge=False):
         if merge and self.path in self._store.docs:
             self._store.docs[self.path].update(data)
@@ -82,6 +95,10 @@ class FakeCollection:
     def __init__(self, store, path):
         self._store = store
         self.path = path
+
+    @property
+    def id(self):
+        return self.path.split("/")[-1]
 
     def document(self, doc_id):
         return FakeDoc(self._store, f"{self.path}/{doc_id}")
@@ -162,13 +179,14 @@ def db():
 
 def _copy(db, dry_run=False):
     batcher = migrate.Batcher(db, dry_run)
-    accounts, identities = migrate.copy_accounts(db, batcher)
+    accounts, subcounts = migrate.copy_accounts(db, batcher)
     credentials = migrate.copy_credentials(db, batcher)
     refresh, orphans = migrate.copy_refresh_tokens(db, batcher)
     batcher.flush()
     return {
         "accounts": accounts,
-        "identities": identities,
+        "identities": subcounts.get("identities", 0),
+        "subcounts": subcounts,
         "credentials": credentials,
         "refresh": refresh,
         "orphans": orphans,
@@ -181,13 +199,11 @@ def _copy(db, dry_run=False):
 def test_copy_moves_every_document_to_the_new_layout(db):
     counts = _copy(db)
 
-    assert counts == {
-        "accounts": 2,
-        "identities": 2,
-        "credentials": 3,
-        "refresh": 2,
-        "orphans": [],
-    }
+    assert counts["accounts"] == 2
+    assert counts["identities"] == 2
+    assert counts["credentials"] == 3
+    assert counts["refresh"] == 2
+    assert counts["orphans"] == []
 
     assert db.docs["clients/acme"] == {"status": "active", "secret_hash": "h1"}
     assert db.docs["clients/globex"] == {"status": "not-activated", "secret_hash": "h2"}
@@ -198,6 +214,46 @@ def test_copy_moves_every_document_to_the_new_layout(db):
     assert db.docs["clients/globex/auth_tokens/c3"] == {"type": "interactive", "secret_hash": "s3"}
     assert db.docs["clients/acme/refresh_tokens/j1"] == {"sequence-id": 3, "idp": "google"}
     assert db.docs["clients/globex/refresh_tokens/j2"] == {"sequence-id": 0, "idp": "credentials"}
+
+
+def test_subcollections_owned_by_other_services_are_carried_over(db):
+    """`auth_clients` is shared: agent.opteryx and jobs.opteryx keep data there.
+
+    The copy must discover these rather than rely on a hardcoded list, or
+    --delete-legacy destroys another service's data.
+    """
+    db.docs["auth_clients/acme/llm_providers/anthropic"] = {"api_key_secret": "sm://k1"}
+    db.docs["auth_clients/acme/variables/region"] = {"value": "us-east1"}
+    db.docs["auth_clients/globex/variables/tier"] = {"value": "gold"}
+
+    counts = _copy(db)
+
+    assert counts["subcounts"]["llm_providers"] == 1
+    assert counts["subcounts"]["variables"] == 2
+    assert db.docs["clients/acme/llm_providers/anthropic"] == {"api_key_secret": "sm://k1"}
+    assert db.docs["clients/acme/variables/region"] == {"value": "us-east1"}
+    assert db.docs["clients/globex/variables/tier"] == {"value": "gold"}
+
+
+def test_verify_counts_foreign_subcollections(db):
+    _copy(db)
+    db.docs["auth_clients/acme/variables/region"] = {"value": "us-east1"}
+
+    # Present on the source, never copied -> verification must fail.
+    assert migrate.run_verify(db) is False
+
+    _copy(db)
+    assert migrate.run_verify(db) is True
+
+
+def test_delete_removes_foreign_subcollections_only_after_they_are_copied(db):
+    db.docs["auth_clients/acme/variables/region"] = {"value": "us-east1"}
+    _copy(db)
+
+    assert migrate.run_delete_legacy(db, dry_run=False, confirm="DELETE") == 0
+
+    assert "auth_clients/acme/variables/region" not in db.docs
+    assert db.docs["clients/acme/variables/region"] == {"value": "us-east1"}
 
 
 def test_copy_leaves_the_legacy_paths_intact(db):
