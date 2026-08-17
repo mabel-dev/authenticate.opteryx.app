@@ -86,7 +86,11 @@ async def token_endpoint(
 
         try:
             catalogs_db = _get_firestore_catalogs_client()
-            policies = fetch_policies_for_principal(db=catalogs_db, principal=client_id)
+            # This is a browser-session refresh (see comment above), i.e. a human
+            # user - wildcard-principal grants must reach their token.
+            policies = fetch_policies_for_principal(
+                db=catalogs_db, principal=client_id, include_wildcard=True
+            )
         except Exception:
             policies = []
 

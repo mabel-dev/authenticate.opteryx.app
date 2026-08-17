@@ -212,7 +212,7 @@ async def google_callback(
     base_url = "https://authenticate.opteryx.app"
 
     # Create JWT access token
-    access_token, _ = create_access_token(client_id, base_url)
+    access_token, _ = create_access_token(client_id, base_url, include_wildcard=True)
 
     # Create refresh token
     refresh_token_jwt, refresh_expires_in = await create_refresh_token(
@@ -408,7 +408,7 @@ async def github_callback(
     base_url = "https://authenticate.opteryx.app"
 
     # Create JWT access token
-    access_token, _ = create_access_token(client_id, base_url)
+    access_token, _ = create_access_token(client_id, base_url, include_wildcard=True)
 
     # Create refresh token
     refresh_token_jwt, refresh_expires_in = await create_refresh_token(
@@ -835,7 +835,7 @@ async def microsoft_callback(
     base_url = "https://authenticate.opteryx.app"
 
     # Create JWT with same claims as /token endpoint
-    access_token_local, _ = create_access_token(client_id_found, base_url)
+    access_token_local, _ = create_access_token(client_id_found, base_url, include_wildcard=True)
     expires_at = int(
         (
             datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)

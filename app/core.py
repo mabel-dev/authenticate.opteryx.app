@@ -258,6 +258,7 @@ def create_access_token(
     base_url: str,
     policies: Optional[list[list[str]]] = None,
     subject: Optional[str] = None,
+    include_wildcard: bool = False,
 ) -> tuple[str, str]:
     """Create a JWT access token for a client.
 
@@ -266,6 +267,10 @@ def create_access_token(
         base_url: Token issuer base URL
         policies: Optional list of [role, pattern] pairs for embedded authorization
         subject: Optional subject (username) - if not provided, uses client_id
+        include_wildcard: pass True for interactive browser-session logins so
+            wildcard-principal ("*") grants reach this human's token, same as
+            create_user_access_token. Leave False for client_credentials/service
+            callers - see fetch_policies_for_principal's own docstring for why.
 
     Returns:
         tuple of (token, kid)
@@ -311,7 +316,9 @@ def create_access_token(
     if policies is None:
         try:
             db = _get_firestore_catalogs_client()
-            policies = fetch_policies_for_principal(db=db, principal=sub)
+            policies = fetch_policies_for_principal(
+                db=db, principal=sub, include_wildcard=include_wildcard
+            )
             if not policies:
                 logger.info(
                     f"create_access_token: no policies found for principal={sub}, client_id={client_id}"

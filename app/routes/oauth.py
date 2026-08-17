@@ -268,6 +268,7 @@ async def oauth_token(
             client_id=client_id_from_token,
             base_url="https://authenticate.opteryx.app",
             subject=sub,
+            include_wildcard=True,
         )
 
         return {
@@ -345,6 +346,7 @@ async def oauth_token(
             client_id=data.get("client_id"),
             base_url="https://authenticate.opteryx.app",
             subject=sub,
+            include_wildcard=True,
         )
 
         # Create oauth refresh token via helper (persisted to oauth_refresh_tokens)
