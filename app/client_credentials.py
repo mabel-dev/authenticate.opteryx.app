@@ -1,5 +1,10 @@
 """Client credential (PAT) management with Argon2 hashing.
 
+Credential-less GitHub Actions bindings live beside these in the same
+collection - see app/federated_credentials.py. They carry no `secret_hash`, so
+every verification path here skips them: a binding can never be presented as a
+PAT, and a PAT can never be presented as a binding.
+
 This module manages Personal Access Tokens (PATs) for machine clients:
 - Argon2 password hashing for secrets
 - Interactive or named credentials
@@ -206,16 +211,28 @@ async def list_credentials(client_id: str) -> list[dict]:
     for doc in creds_ref.stream():
         data = doc.to_dict()
         # Don't expose secret_hash
-        credentials.append(
-            {
-                "credential_id": doc.id,
-                "type": data.get("type"),
-                "created_at": data.get("created_at"),
-                "expires_at": data.get("expires_at"),
-                "scopes": data.get("scopes", []),
-                "last_used_at": data.get("last_used_at"),
-            }
-        )
+        entry = {
+            "credential_id": doc.id,
+            "type": data.get("type"),
+            "created_at": data.get("created_at"),
+            "expires_at": data.get("expires_at"),
+            "scopes": data.get("scopes", []),
+            "last_used_at": data.get("last_used_at"),
+        }
+
+        # Federated bindings (app/federated_credentials.py) share this
+        # collection: they are credentials on the same client, just proved by a
+        # CI platform's OIDC token instead of a stored secret. Surface what
+        # each one is bound to, otherwise the only way to tell an operator
+        # which repository a listed credential trusts is to read Firestore.
+        provider = data.get("provider")
+        if provider:
+            entry["provider"] = provider
+            entry["repository"] = data.get("repository")
+            entry["repository_id"] = data.get("repository_id")
+            entry["job_workflow_ref"] = data.get("job_workflow_ref")
+
+        credentials.append(entry)
 
     return credentials
 

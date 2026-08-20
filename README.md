@@ -21,6 +21,8 @@ For client registration, see the `register.opteryx` service.
 
 - [User Journeys](#user-journeys)
   - [Machine-to-Machine Authentication](#machine-to-machine-authentication)
+  - [Credential-less CI Authentication (GitHub OIDC)](#credential-less-ci-authentication-github-oidc)
+  - [Service Accounts](#service-accounts)
   - [Browser/SPA Authentication](#browserspa-authentication)
   - [Token Refresh](#token-refresh)
 - [API Overview](#api-overview)
@@ -139,6 +141,218 @@ curl -X DELETE https://authenticate.opteryx.app/clients/my-client/credentials/ab
 
 ---
 
+### Credential-less CI Authentication (GitHub OIDC)
+
+A CI job does not need a stored secret to prove who it is. GitHub Actions will
+mint a short-lived, signed OIDC token describing the running workflow; this
+service verifies that token against GitHub's JWKS, matches it to a registered
+repository, and returns **the same access token the `client_credentials` grant
+issues** for that client. The `UPLOAD_CLIENT` / `UPLOAD_TOKEN` repository
+secrets go away, and there is nothing left to rotate or leak.
+
+This is not a new principal type. A federated binding is a second kind of
+credential on an existing machine client, stored beside that client's PATs.
+Same `client_id`, same `policies` claim, same 5-minute lifetime - only the
+proof of identity differs, so nothing downstream needs to know.
+
+```mermaid
+sequenceDiagram
+    participant Job as GitHub Actions job
+    participant GH as GitHub OIDC issuer
+    participant Auth as Auth Service
+    participant Firestore as Firestore DB
+    participant API as Protected API
+
+    Job->>GH: Request ID token for audience
+    Note over Job,GH: needs `permissions: id-token: write`
+    GH-->>Job: Signed OIDC JWT (repository_id, job_workflow_ref, ...)
+    Job->>Auth: POST /token (token-exchange grant)
+    Auth->>GH: Fetch JWKS (cached, 1h)
+    Auth->>Auth: Verify signature, iss, aud, exp/iat/nbf
+    Auth->>Firestore: Look up binding by repository_id
+    Auth->>Auth: Check job_workflow_ref pin, expiry
+    Auth->>Auth: Mint access token for the bound client_id
+    Auth-->>Job: Return access_token
+    Job->>API: Request with Authorization: Bearer {token}
+```
+
+**Registering a repository**
+
+Bindings match on `repository_id`, the numeric repository identifier, and
+never on `owner/name`. Names are recycled: rename, transfer or delete a
+repository and the name is free for anyone else to claim, at which point their
+workflow would inherit whatever the old name was granted. Ids are immutable and
+never reissued.
+
+Find the id with:
+
+```bash
+gh api repos/OWNER/NAME --jq .id
+```
+
+Then register it against an existing client, either with the script:
+
+```bash
+python scripts/register_federated_credential.py my-client \
+  --repository mabel-dev/opteryx-core \
+  --repository-id 123456789 \
+  --job-workflow-ref 'mabel-dev/opteryx-core/.github/workflows/scan.yaml@refs/heads/main' \
+  --permission 'security.*:writer'
+```
+
+(pass `--repository` alone and the script looks the id up for you, using
+`GITHUB_TOKEN` if the repository is private), or over HTTP:
+
+```bash
+curl -X POST https://authenticate.opteryx.app/clients/my-client/federated-credentials \
+  -H "Authorization: Bearer <token for my-client>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "repository_id": "123456789",
+    "repository": "mabel-dev/opteryx-core",
+    "job_workflow_ref": "mabel-dev/opteryx-core/.github/workflows/scan.yaml@refs/heads/main"
+  }'
+```
+
+`job_workflow_ref` is optional. Without it the binding admits any workflow on
+any ref in that repository; with it, exactly one workflow file on one ref. Pin
+it for anything that grants more than read access - a repository-wide binding
+is claimable by any workflow a contributor can add. Where both a repository-wide
+and a workflow-pinned binding match, the pinned one wins.
+
+Bindings never expire by default: there is no secret to leak, so the usual
+reason to time-box a credential does not apply. Pass `expires_in_days` (max
+365) if you want one to lapse anyway.
+
+They are listed and revoked through the same endpoints as PATs:
+
+```bash
+curl https://authenticate.opteryx.app/clients/my-client/credentials
+curl -X DELETE https://authenticate.opteryx.app/clients/my-client/credentials/abc-123-def
+```
+
+**What the workflow needs**
+
+```yaml
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write    # without this there is no token to present
+    steps:
+      - uses: actions/checkout@v4
+      - run: python scripts/upload_scan_results.py
+```
+
+`id-token: write` is what makes GitHub set `ACTIONS_ID_TOKEN_REQUEST_URL` and
+`ACTIONS_ID_TOKEN_REQUEST_TOKEN` in the job environment. Note that adding a
+`permissions:` block at all narrows the whole job to what it lists, so include
+`contents: read` if the job checks out code.
+
+The `opteryx-upload` client does the rest:
+
+```python
+from opteryx_upload import ContractClient, GitHubOIDCAuthenticator
+
+client = ContractClient(token=GitHubOIDCAuthenticator())
+```
+
+**Audience**
+
+The workflow must request the audience this service expects - by default
+`https://authenticate.opteryx.app`, overridable with the `GITHUB_OIDC_AUDIENCE`
+config key (comma-separated to accept more than one). This is what stops a
+token minted for another relying party - GCP Workload Identity Federation, say -
+from being replayed here. A binding may additionally pin `audience` when the
+service accepts several.
+
+---
+
+### Service Accounts
+
+A service account is an identity for a machine — a CI job, a script, a
+scheduled task — that a user creates and owns. It is an ordinary principal:
+the `client_id` is the string policies are written against, it authenticates
+with the same PATs and federated bindings as any other machine client, and
+nothing downstream knows it is one.
+
+What makes it useful is that it is *not* you. A PAT on your own account
+carries everything your account can reach; a service account carries only what
+it has been granted, so a credential that leaks costs you that account rather
+than everything.
+
+**Creating one**
+
+```bash
+curl -X POST https://authenticate.opteryx.app/service-accounts \
+  -H "Authorization: Bearer <your token>" \
+  -H "Content-Type: application/json" \
+  -d '{"client_id": "scanbot", "description": "uploads scan results"}'
+```
+
+Names are flat and first-come — one namespace shared with every other account,
+human ones included — and cannot be changed. `409` means the name is taken; it
+deliberately does not say by what.
+
+**Service accounts require a billing account.** The owner must be an active
+member of one, and the service account is attached to it as a member of its
+own, so its usage lands on that bill. How many a plan may hold is
+billing.opteryx's to decide (`GET /v1/accounts/{id}/service-accounts` reports
+the quota). Two failure modes to expect:
+
+| Status | Meaning |
+|--------|---------|
+| 402 | The owner has no billing account, or the plan has no room for another |
+| 503 | The billing service could not be reached — nothing was created, retry |
+
+There is no unbilled service account: the seat is claimed at billing.opteryx
+*before* the identity is written here, and released if that write fails. The
+other order risks the worse failure — an identity that authenticates and bills
+nobody.
+
+**Granting it access**
+
+Exactly as you would a person, against the `client_id` as the principal:
+
+```bash
+curl -X POST https://policy.opteryx.app/v1/policies/workspace/opteryx/policies \
+  -H "Authorization: Bearer <token>" \
+  -d '{"principal": {"identity": "scanbot"}, "role": "writer", "pattern": "ops.sast_bandit"}'
+```
+
+The exchange grants nothing by itself. A service account with no policies gets
+a perfectly valid token that can do nothing, which is the correct default.
+
+**Attaching credentials**
+
+The credentials endpoints accept the owner as well as the client itself, so
+the same calls work against a service account you own:
+
+```bash
+# a PAT
+curl -X POST https://authenticate.opteryx.app/clients/scanbot/credentials ...
+# or no secret at all
+python scripts/register_federated_credential.py scanbot --repository owner/name
+```
+
+**Managing them**
+
+- `GET /service-accounts` — the ones you own
+- `GET /service-accounts/{client_id}` — one of them
+- `DELETE /service-accounts/{client_id}` — deletes it and every credential
+  attached to it, and releases the billing seat
+
+Someone else's service account answers `404`, not `403` — which names are
+taken is discoverable at creation time, but who owns them is not.
+
+Deleting one does **not** remove its grants: those are policy.opteryx's
+records, written against a principal string, and this service does not delete
+another service's data. They will apply to nobody — and to anyone who later
+takes the name. Revoke them first if that matters.
+
+---
+
 ### Browser/SPA Authentication
 
 Browser-based applications use the **Authorization Code + PKCE** flow to authenticate users securely without exposing secrets.
@@ -215,6 +429,8 @@ sequenceDiagram
 - `app/adapters/` — adapters for external services (Firestore)
 - `app/keys.py`, `app/secret_store.py` — key rotation and secret storage
 - `app/client_credentials.py` — PAT management with Argon2 hashing
+- `app/federated_credentials.py` — credential-less CI bindings (GitHub Actions OIDC)
+- `app/service_accounts.py` — user-owned machine principals, and their billing seats
 - `app/auth/` — authentication managers, models, and strategies
 - `cloudbuild/` — Cloud Build configuration and scripts
 
@@ -275,7 +491,10 @@ End Point                                      | GET | POST | PATCH | DELETE
 `/auth/microsoft/authorize`                    | Initiate Microsoft OAuth | - | - | -
 `/auth/microsoft/callback`                     | Microsoft OAuth Callback | - | - | -
 `/clients/{client_id}/credentials`             | List Credentials | Create PAT | - | -
-`/clients/{client_id}/credentials/{cred_id}`   | - | - | - | Revoke PAT
+`/clients/{client_id}/credentials/{cred_id}`   | - | - | - | Revoke PAT or binding
+`/clients/{client_id}/federated-credentials`   | - | Register CI binding | - | -
+`/service-accounts`                            | List Own | Create | - | -
+`/service-accounts/{client_id}`                | Get | - | - | Delete
 `/keys/ensure`                                 | - | Ensure Key Exists | - | -
 `/admin/*`                                     | Admin Operations | Create | Update | Delete
 
@@ -373,6 +592,7 @@ Content-Type: application/x-www-form-urlencoded
 1. **client_credentials** — Machine-to-machine authentication
 2. **refresh_token** — Refresh an expired access token
 3. **authorization_code** — Exchange authorization code for tokens (via `/oauth/token`)
+4. **urn:ietf:params:oauth:grant-type:token-exchange** — Credential-less CI authentication (RFC 8693)
 
 ---
 
@@ -446,6 +666,57 @@ curl -X POST https://authenticate.opteryx.app/token \
 **Reuse Detection:** If sequence mismatch detected (step 3), ALL refresh tokens for that user are deleted immediately to prevent further compromise.
 
 ---
+
+---
+
+#### Grant Type: urn:ietf:params:oauth:grant-type:token-exchange
+
+RFC 8693 token exchange, used for credential-less CI authentication. The caller
+presents an OIDC token its CI platform minted for it and receives the access
+token the bound client would have got from `client_credentials`. See
+[Credential-less CI Authentication](#credential-less-ci-authentication-github-oidc).
+
+**Form Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| grant_type | string | yes | Must be "urn:ietf:params:oauth:grant-type:token-exchange" |
+| subject_token | string | yes | The workload's OIDC token (a GitHub Actions ID token) |
+| subject_token_type | string | no | `urn:ietf:params:oauth:token-type:jwt` (default) or `...:id_token` |
+
+**Example Request:**
+```bash
+curl -X POST https://authenticate.opteryx.app/token \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  --data-urlencode "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+  --data-urlencode "subject_token=$ACTIONS_ID_TOKEN"
+```
+
+**Response (200 OK):** identical to `client_credentials` - deliberately, so a
+caller can switch between the two without changing anything else.
+```json
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "bearer",
+  "expires_in": 300
+}
+```
+
+**Verification performed:**
+
+1. Signature against the issuer's JWKS, algorithm pinned to RS256 (cached one
+   hour; refetched when GitHub rotates to an unseen `kid`, rate-limited so junk
+   `kid`s cannot amplify requests at the provider)
+2. `iss` is a known provider
+3. `aud` is one this service accepts (`GITHUB_OIDC_AUDIENCE`)
+4. `exp` / `iat` / `nbf`, with 30s of clock skew
+5. `repository_id` resolves to a registered binding whose `job_workflow_ref`
+   pin, `audience` pin and expiry all admit the token
+
+Every failure returns the same opaque `401 authentication failed` with
+`WWW-Authenticate: Bearer error="invalid_grant"`. The reason goes to the log:
+whether a given repository is registered is not something an unauthenticated
+prober gets to learn by diffing error messages.
 
 **Error Responses:**
 
@@ -725,6 +996,48 @@ clients/{client_id}/
     - scopes: array[string]
     - last_used_at: timestamp (optional)
 ```
+
+**Federated Credentials (credential-less CI bindings):**
+```
+clients/{client_id}/
+  auth_tokens/{cred_id}/
+    - type: string ("github-oidc")
+    - provider: string ("github")
+    - federation_key: string ("github:repository_id:{repository_id}") - the
+      indexed lookup key; one packed field so the collection-group query is a
+      single equality filter, served by Firestore's automatic index
+    - repository_id: string (numeric, immutable - what is matched)
+    - repository: string ("owner/name", for humans; never matched)
+    - job_workflow_ref: string | null (optional exact pin)
+    - audience: string | null (optional extra audience pin)
+    - created_at / expires_at / last_used_at: timestamp
+    - scopes: array[string]
+    - permissions: array[[pattern, role]]
+```
+
+Bindings sit in the same collection as PATs and carry no `secret_hash`, so
+every PAT verification path skips them: a binding can never be presented as a
+PAT, and the federated lookup (which filters on `federation_key`) can never
+reach a PAT.
+
+**Service Accounts:**
+```
+clients/{client_id}/
+    - type: string ("service_account")
+    - owner: string (the identity that may manage it)
+    - description: string | null
+    - status: string ("active")
+    - created_at: timestamp
+```
+
+A service account is a client record like any other - same collection, same
+credentials subcollection, same principal string. `type` and `owner` are the
+only things that distinguish it, and `owner` is what lets someone other than
+the client itself manage its credentials.
+
+Its billing membership lives in billing.opteryx
+(`billing_accounts/{id}/members/{client_id}`, `role: "service_account"`), not
+here.
 
 **Key Design Decisions:**
 - `jti` is a UUID for refresh tokens; `cred_id` is randomly generated for credentials

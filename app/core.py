@@ -77,7 +77,6 @@ def _client_cache_ttl() -> int:
     return int(get_config("CLIENT_CACHE_TTL", "60"))
 
 
-
 _FIRESTORE_CLIENT: Optional["firestore.Client"] = None
 _FIRESTORE_CATALOGS_CLIENT: Optional["firestore.Client"] = None
 
@@ -185,6 +184,27 @@ def _get_client_record(client_id: str) -> Optional[dict]:
         data = doc.to_dict()
         _CLIENT_CACHE[client_id] = (data, now)
         return data
+
+
+def _billing_identity_for(identity: str) -> str:
+    """Whose billing account pays for `identity`'s usage.
+
+    A service account holds no membership of its own: it is billed to the
+    human who owns it. That is also what makes "service accounts require a
+    billing account" enforceable rather than aspirational - there is no way
+    to hold one whose usage bills nobody, and moving the owner to a different
+    billing account moves its service accounts with them, with nothing to
+    migrate.
+
+    For every other principal this is the identity itself.
+    """
+    from app.service_accounts import is_service_account
+
+    record = _get_client_record(identity)
+    if is_service_account(record):
+        return record.get("owner") or identity
+
+    return identity
 
 
 def _require_admin(token: Optional[str]) -> None:
@@ -346,7 +366,7 @@ def create_access_token(
     # substitute. Roles change mid-token-lifetime, so billing.opteryx keeps
     # re-reading the member doc per request in its own `_require_billing_admin`
     # rather than trusting this claim.
-    membership = _lookup_billing_membership(sub)
+    membership = _lookup_billing_membership(_billing_identity_for(sub))
     billing_account = membership.get("_account_id") if membership else None
     billing_eligible_at = membership.get("eligible_at") if membership else None
     billing_role = membership.get("role") if membership else None
@@ -435,7 +455,7 @@ def create_user_access_token(
     # sign-ins and brand-new identities) means `billing_account: null`, the
     # free-plan default - not a self-billing fallback.
     # See create_access_token() for why `billing_role` is advisory-only.
-    membership = _lookup_billing_membership(username)
+    membership = _lookup_billing_membership(_billing_identity_for(username))
     billing_account = membership.get("_account_id") if membership else None
     billing_eligible_at = membership.get("eligible_at") if membership else None
     billing_role = membership.get("role") if membership else None
@@ -465,6 +485,7 @@ __all__ = [
     "_get_firestore_client",
     "_get_firestore_catalogs_client",
     "_lookup_billing_membership",
+    "_billing_identity_for",
     "_detect_project",
     "get_authenticated_subject",
     "create_access_token",

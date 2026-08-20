@@ -11,8 +11,11 @@ from pydantic import BaseModel
 from pydantic import Field
 
 from app import client_credentials
+from app import federated_credentials
+from app.core import _get_client_record
 from app.core import _require_admin
 from app.core import get_authenticated_subject
+from app.service_accounts import is_service_account
 
 logger = get_logger()
 
@@ -24,16 +27,37 @@ def _authorize_client_access(
     authorization: Optional[str],
     x_admin_token: Optional[str],
 ) -> None:
-    """Allow the client's own authenticated subject, or an admin, to manage its credentials."""
+    """Allow the client itself, a service account's owner, or an admin.
+
+    The owner case is what makes self-service work: a user creates a service
+    account, then attaches PATs and federated bindings to it through these
+    same endpoints. Without it the only client anyone could manage would be
+    themselves, and every machine principal would need an admin.
+    """
     if x_admin_token:
         _require_admin(x_admin_token)
         return
 
     subject = get_authenticated_subject(authorization)
-    if subject != client_id:
-        raise HTTPException(
-            status_code=403, detail="not permitted to manage credentials for this client"
-        )
+    if subject == client_id:
+        return
+
+    # Fail closed, not loudly. This lookup only ever *widens* access, so a
+    # Firestore blip must land the caller back on the plain 403 they would
+    # have got before ownership existed - not a 500 that reads as an outage
+    # on what is really a permission denial.
+    try:
+        record = _get_client_record(client_id)
+    except Exception as exc:
+        logger.warning(f"_authorize_client_access: owner lookup failed for {client_id}: {exc}")
+        record = None
+
+    if is_service_account(record) and record.get("owner") == subject:
+        return
+
+    raise HTTPException(
+        status_code=403, detail="not permitted to manage credentials for this client"
+    )
 
 
 class CreateCredentialRequest(BaseModel):
@@ -86,6 +110,85 @@ class CredentialMetadata(BaseModel):
     expires_at: str
     scopes: list[str]
     last_used_at: str | None
+    # Populated only for federated (credential-less) bindings.
+    provider: str | None = None
+    repository: str | None = None
+    repository_id: str | None = None
+    job_workflow_ref: str | None = None
+
+
+class RegisterFederatedCredentialRequest(BaseModel):
+    repository_id: str = Field(
+        ...,
+        description=(
+            "Numeric GitHub repository id, as it appears in the `repository_id` claim. "
+            "Not the `owner/name` - names are recycled after a rename, transfer or "
+            "delete, ids are not."
+        ),
+    )
+    repository: Optional[str] = Field(
+        None,
+        description=(
+            "The `owner/name` this id belongs to. Recorded so a human reading the "
+            "credential list can tell what it is; never used for matching."
+        ),
+    )
+    job_workflow_ref: Optional[str] = Field(
+        None,
+        description=(
+            "Optional exact `job_workflow_ref` to pin, narrowing the binding from any "
+            "workflow in the repository to one workflow file on one ref, e.g. "
+            "'owner/repo/.github/workflows/deploy.yaml@refs/heads/main'."
+        ),
+    )
+    audience: Optional[str] = Field(
+        None,
+        description=(
+            "Optional audience this binding additionally requires, for a deployment "
+            "that accepts more than one."
+        ),
+    )
+    expires_in_days: Optional[int] = Field(
+        None,
+        description=(
+            "Lifetime of the binding in days (max 365). Defaults to null - no secret "
+            "is stored, so there is nothing to rotate."
+        ),
+    )
+    scopes: list[str] = Field(
+        default_factory=list,
+        description="Scopes to grant the binding. Empty grants the caller's default scopes.",
+    )
+    permissions: list[list[str]] = Field(
+        default_factory=list,
+        description=(
+            "Resource grants as [pattern, role] pairs, e.g. [['analytics.*', 'reader']]. "
+            "Roles are 'owner', 'admin', 'writer' or 'reader'."
+        ),
+    )
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "repository_id": "123456789",
+                "repository": "mabel-dev/opteryx-core",
+                "job_workflow_ref": "mabel-dev/opteryx-core/.github/workflows/scan.yaml@refs/heads/main",
+                "expires_in_days": None,
+                "scopes": [],
+                "permissions": [["security.*", "writer"]],
+            }
+        }
+    }
+
+
+class RegisterFederatedCredentialResponse(BaseModel):
+    client_id: str
+    credential_id: str
+    provider: str
+    repository_id: str
+    repository: str | None
+    job_workflow_ref: str | None
+    audience: str
 
 
 @router.post("/clients/{client_id}/credentials", response_model=CreateCredentialResponse)
@@ -133,6 +236,69 @@ async def create_credential(
     }
 
 
+@router.post(
+    "/clients/{client_id}/federated-credentials",
+    response_model=RegisterFederatedCredentialResponse,
+)
+async def register_federated_credential(
+    client_id: str = Path(..., description="Client identifier"),
+    request: RegisterFederatedCredentialRequest = ...,
+    authorization: Optional[str] = Header(None),
+    x_admin_token: Optional[str] = Header(None),
+):
+    """Register a GitHub Actions repository as a credential-less credential.
+
+    A workflow in the registered repository can then exchange its GitHub OIDC
+    token for an Opteryx access token at `/token`, with no stored client secret
+    anywhere in the loop. The token it receives is the one the
+    `client_credentials` grant issues for this same `client_id` - same policies,
+    same lifetime - so nothing downstream needs to change.
+
+    The workflow must request the audience this service expects and grant
+    itself `permissions: id-token: write`.
+
+    Callers may register bindings for their own client_id (authenticated via
+    bearer token) or, with an admin token, for any client_id.
+
+    Args:
+        client_id: Client the workload authenticates as
+        request: Binding parameters
+
+    Returns:
+        The registered binding (there is no secret to return)
+    """
+    _authorize_client_access(client_id, authorization, x_admin_token)
+
+    try:
+        cred_id, metadata = await federated_credentials.register_github_credential(
+            client_id=client_id,
+            repository_id=request.repository_id,
+            repository=request.repository,
+            job_workflow_ref=request.job_workflow_ref,
+            audience=request.audience,
+            expires_in_days=request.expires_in_days,
+            scopes=request.scopes,
+            permissions=request.permissions,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    logger.info(
+        f"Registered federated credential {cred_id} for client {client_id} "
+        f"(repository_id={request.repository_id}, repository={request.repository})"
+    )
+
+    return {
+        "client_id": client_id,
+        "credential_id": cred_id,
+        "provider": metadata["provider"],
+        "repository_id": metadata["repository_id"],
+        "repository": metadata["repository"],
+        "job_workflow_ref": metadata["job_workflow_ref"],
+        "audience": request.audience or federated_credentials.allowed_audiences()[0],
+    }
+
+
 @router.get("/clients/{client_id}/credentials", response_model=list[CredentialMetadata])
 async def list_credentials(
     client_id: str = Path(..., description="Client identifier"),
@@ -166,6 +332,11 @@ async def list_credentials(
                 "expires_at": expires_at.isoformat() if expires_at else "",
                 "scopes": cred.get("scopes", []),
                 "last_used_at": last_used_at.isoformat() if last_used_at else None,
+                # None for PATs; set for federated bindings
+                "provider": cred.get("provider"),
+                "repository": cred.get("repository"),
+                "repository_id": cred.get("repository_id"),
+                "job_workflow_ref": cred.get("job_workflow_ref"),
             }
         )
 
@@ -180,6 +351,9 @@ async def revoke_credential(
     x_admin_token: Optional[str] = Header(None),
 ):
     """Revoke a credential by deleting it.
+
+    Covers both PATs and federated bindings - they are the same kind of record
+    on the same client, so one revocation path serves both.
 
     Args:
         client_id: Client identifier

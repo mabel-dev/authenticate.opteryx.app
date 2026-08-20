@@ -8,6 +8,7 @@ from app.logging_utils import get_logger
 from pydantic import BaseModel
 
 from app import client_credentials
+from app import federated_credentials
 from app.firestore_paths import client_ref
 from app.auth.refresh_tokens import rotate_refresh_token
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
@@ -17,12 +18,21 @@ from app.core import _get_firestore_client
 from app.core import create_access_token
 from app.core import create_user_access_token
 from app.docs import docs_metadata
+from app.federated_credentials import FederatedCredentialError
 from app.policies import fetch_policies_for_principal
 from app.validation import validate_client_id
 
 logger = get_logger()
 
 router = APIRouter(tags=["authentication"])
+
+# RFC 8693. Used verbatim rather than a friendlier alias because that is what a
+# generic OAuth client already knows how to ask for, and the exchange it names -
+# "here is a token another IdP minted for me, give me one of yours" - is exactly
+# what the federated grant does.
+GRANT_TYPE_TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
+SUBJECT_TOKEN_TYPE_JWT = "urn:ietf:params:oauth:token-type:jwt"
+SUBJECT_TOKEN_TYPE_ID_TOKEN = "urn:ietf:params:oauth:token-type:id_token"
 
 
 class TokenResponse(BaseModel):
@@ -33,6 +43,38 @@ class TokenResponse(BaseModel):
 
 
 _fetch_policies_from_store = fetch_policies_for_principal
+
+MACHINE_TOKEN_LIFETIME_SECONDS = 300
+
+
+def _mint_machine_token(client_id: str) -> dict:
+    """Mint the access token a verified machine client receives.
+
+    Shared by every machine grant - stored-secret and federated alike - so a
+    workload that proved itself with a CI OIDC token gets exactly the token it
+    would have got from a PAT: same subject, same policies claim, same
+    lifetime. Nothing downstream should be able to tell the two apart, and the
+    only way to keep that true is for there to be one implementation.
+    """
+    # Fetch policies from policy store for this principal
+    from app.core import _get_firestore_catalogs_client
+
+    db = _get_firestore_catalogs_client()
+    if db is not None:
+        policies = _fetch_policies_from_store(db=db, principal=client_id)
+    else:
+        logger.warning("Firestore unavailable; access token will be created without policies")
+        policies = []
+
+    access_token = create_user_access_token(
+        client_id, policies=policies, lifetime_seconds=MACHINE_TOKEN_LIFETIME_SECONDS
+    )
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": MACHINE_TOKEN_LIFETIME_SECONDS,
+    }
 
 
 @router.post(
@@ -49,12 +91,16 @@ async def token_endpoint(
     client_id: str = Form(None),
     client_secret: str = Form(None),
     refresh_token: str = Form(None),
+    subject_token: str = Form(None),
+    subject_token_type: str = Form(SUBJECT_TOKEN_TYPE_JWT),
     set_cookie: bool = Query(False),
 ):
-    """OAuth2 token endpoint supporting client_credentials and refresh_token grants.
+    """OAuth2 token endpoint supporting client_credentials, refresh_token and token-exchange grants.
 
     For client_credentials: requires client_id and client_secret (PAT or legacy)
     For refresh_token: requires refresh_token parameter
+    For token-exchange: requires subject_token, a workload OIDC token from a
+        registered federated credential (see app/federated_credentials.py)
     """
     # Handle refresh_token grant
     if grant_type == "refresh_token":
@@ -195,25 +241,57 @@ async def token_endpoint(
             }
 
         # PAT flow: credential verified
-        scopes = credential_data.get("scopes", [])
+        return _mint_machine_token(client_id)
 
-        # Fetch policies from policy store for this principal
-        from app.core import _get_firestore_catalogs_client
+    # Handle federated workload identity (RFC 8693 token exchange). The client
+    # presents an OIDC token its CI platform minted for it; we verify that
+    # token, resolve it to a registered binding, and mint for the client that
+    # binding names. No secret is stored anywhere in the exchange.
+    elif grant_type == GRANT_TYPE_TOKEN_EXCHANGE:
+        if not subject_token:
+            raise HTTPException(status_code=400, detail="subject_token required")
 
-        db = _get_firestore_catalogs_client()
-        if db is not None:
-            policies = _fetch_policies_from_store(db=db, principal=client_id)
-        else:
-            logger.warning("Firestore unavailable; access token will be created without policies")
-            policies = []
+        if subject_token_type not in (SUBJECT_TOKEN_TYPE_JWT, SUBJECT_TOKEN_TYPE_ID_TOKEN):
+            raise HTTPException(status_code=400, detail="unsupported subject_token_type")
 
-        access_token = create_user_access_token(client_id, policies=policies, lifetime_seconds=300)
+        # Every failure below answers with the same opaque 401 and puts the
+        # reason in the log instead. Whether a given repository is registered
+        # is not something an unauthenticated prober gets to learn by diffing
+        # error messages.
+        try:
+            claims = federated_credentials.verify_subject_token(subject_token)
+        except FederatedCredentialError as exc:
+            logger.warning(
+                f"Token endpoint: federated token rejected - reason={exc.reason}, error={exc}"
+            )
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={"WWW-Authenticate": 'Bearer error="invalid_grant"'},
+            )
 
-        return {
-            "access_token": access_token,
-            "token_type": "bearer",
-            "expires_in": 300,
-        }
+        binding = await federated_credentials.find_credential(claims)
+        if binding is None:
+            logger.warning(
+                "Token endpoint: no federated credential registered - "
+                f"repository={claims.get('repository')}, "
+                f"repository_id={claims.get('repository_id')}, "
+                f"job_workflow_ref={claims.get('job_workflow_ref')}"
+            )
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={"WWW-Authenticate": 'Bearer error="invalid_grant"'},
+            )
+
+        federated_client_id, cred_id, _ = binding
+        logger.info(
+            f"Token endpoint: federated exchange - client_id={federated_client_id}, "
+            f"credential_id={cred_id}, repository={claims.get('repository')}, "
+            f"repository_id={claims.get('repository_id')}"
+        )
+
+        return _mint_machine_token(federated_client_id)
 
     else:
         raise HTTPException(status_code=400, detail="unsupported grant_type")
