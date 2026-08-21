@@ -221,16 +221,17 @@ async def list_credentials(client_id: str) -> list[dict]:
         }
 
         # Federated bindings (app/federated_credentials.py) share this
-        # collection: they are credentials on the same client, just proved by a
-        # CI platform's OIDC token instead of a stored secret. Surface what
-        # each one is bound to, otherwise the only way to tell an operator
-        # which repository a listed credential trusts is to read Firestore.
+        # collection: they are credentials on the same client, just proved by
+        # a workload's OIDC token instead of a stored secret. Surface what each
+        # one is bound to, otherwise the only way to tell an operator which
+        # repository or service account a listed credential trusts is to read
+        # Firestore.
         provider = data.get("provider")
         if provider:
             entry["provider"] = provider
-            entry["repository"] = data.get("repository")
-            entry["repository_id"] = data.get("repository_id")
-            entry["job_workflow_ref"] = data.get("job_workflow_ref")
+            entry["subject"] = data.get("subject")
+            entry["label"] = data.get("label")
+            entry["constraints"] = data.get("constraints") or {}
 
         credentials.append(entry)
 

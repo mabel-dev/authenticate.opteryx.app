@@ -21,7 +21,7 @@ For client registration, see the `register.opteryx` service.
 
 - [User Journeys](#user-journeys)
   - [Machine-to-Machine Authentication](#machine-to-machine-authentication)
-  - [Credential-less CI Authentication (GitHub OIDC)](#credential-less-ci-authentication-github-oidc)
+  - [Credential-less Workload Authentication (OIDC)](#credential-less-workload-authentication-oidc)
   - [Service Accounts](#service-accounts)
   - [Browser/SPA Authentication](#browserspa-authentication)
   - [Token Refresh](#token-refresh)
@@ -141,14 +141,27 @@ curl -X DELETE https://authenticate.opteryx.app/clients/my-client/credentials/ab
 
 ---
 
-### Credential-less CI Authentication (GitHub OIDC)
+### Credential-less Workload Authentication (OIDC)
 
-A CI job does not need a stored secret to prove who it is. GitHub Actions will
-mint a short-lived, signed OIDC token describing the running workflow; this
-service verifies that token against GitHub's JWKS, matches it to a registered
-repository, and returns **the same access token the `client_credentials` grant
-issues** for that client. The `UPLOAD_CLIENT` / `UPLOAD_TOKEN` repository
-secrets go away, and there is nothing left to rotate or leak.
+A workload does not need a stored secret to prove who it is. Its platform
+already mints a short-lived, signed OIDC token describing it; this service
+verifies that token against the platform's JWKS, matches it to a registered
+workload, and returns **the same access token the `client_credentials` grant
+issues** for that client. The stored secrets go away, and there is nothing
+left to rotate or leak.
+
+Two providers:
+
+| Provider | Workload | Matched on | May pin |
+|---|---|---|---|
+| `github` | A GitHub Actions workflow run | `repository_id` | `job_workflow_ref`, `ref`, `environment` |
+| `google` | A GCP service account — Cloud Run, GCE, Cloud Functions, GKE | `sub` (the service account's unique id) | `email` |
+
+**Always the immutable id, never the name.** Repositories get renamed,
+transferred and deleted; service accounts get deleted and recreated. In both
+cases the *name* becomes available to somebody else, who would inherit
+whatever it was granted. The ids are never reissued. The readable name is
+stored as `label` for whoever reads the record, and is never matched.
 
 This is not a new principal type. A federated binding is a second kind of
 credential on an existing machine client, stored beside that client's PATs.
@@ -176,13 +189,7 @@ sequenceDiagram
     Job->>API: Request with Authorization: Bearer {token}
 ```
 
-**Registering a repository**
-
-Bindings match on `repository_id`, the numeric repository identifier, and
-never on `owner/name`. Names are recycled: rename, transfer or delete a
-repository and the name is free for anyone else to claim, at which point their
-workflow would inherit whatever the old name was granted. Ids are immutable and
-never reissued.
+**Registering a GitHub repository**
 
 Find the id with:
 
@@ -208,17 +215,20 @@ curl -X POST https://authenticate.opteryx.app/clients/my-client/federated-creden
   -H "Authorization: Bearer <token for my-client>" \
   -H "Content-Type: application/json" \
   -d '{
-    "repository_id": "123456789",
-    "repository": "mabel-dev/opteryx-core",
-    "job_workflow_ref": "mabel-dev/opteryx-core/.github/workflows/scan.yaml@refs/heads/main"
+    "provider": "github",
+    "subject": "123456789",
+    "label": "mabel-dev/opteryx-core",
+    "constraints": {
+      "job_workflow_ref": "mabel-dev/opteryx-core/.github/workflows/scan.yaml@refs/heads/main"
+    }
   }'
 ```
 
-`job_workflow_ref` is optional. Without it the binding admits any workflow on
-any ref in that repository; with it, exactly one workflow file on one ref. Pin
-it for anything that grants more than read access - a repository-wide binding
-is claimable by any workflow a contributor can add. Where both a repository-wide
-and a workflow-pinned binding match, the pinned one wins.
+`constraints` is optional. Without it the binding admits any workflow on any
+ref in that repository; with `job_workflow_ref`, exactly one workflow file on
+one ref. Pin it for anything that grants more than read access - a
+repository-wide binding is claimable by any workflow a contributor can add.
+Where two bindings match, the one pinning more claims wins.
 
 Bindings never expire by default: there is no secret to leak, so the usual
 reason to time-box a credential does not apply. Pass `expires_in_days` (max
@@ -230,6 +240,43 @@ They are listed and revoked through the same endpoints as PATs:
 curl https://authenticate.opteryx.app/clients/my-client/credentials
 curl -X DELETE https://authenticate.opteryx.app/clients/my-client/credentials/abc-123-def
 ```
+
+**Registering a GCP service account**
+
+Anything running as the service account - Cloud Run, a GCE VM, a Cloud
+Function, a GKE pod with Workload Identity - can then authenticate with no
+stored key. Find its unique id:
+
+```bash
+gcloud iam service-accounts describe scanner@my-project.iam.gserviceaccount.com \
+  --format='value(uniqueId)'
+```
+
+```bash
+python scripts/register_federated_credential.py my-client \
+  --service-account scanner@my-project.iam.gserviceaccount.com
+```
+
+(pass `--service-account` alone and the script looks the id up through
+Application Default Credentials), or over HTTP with
+`{"provider": "google", "subject": "<uniqueId>", "label": "<email>"}`.
+
+The workload fetches its token from the metadata server:
+
+```bash
+curl -H 'Metadata-Flavor: Google' \
+  'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?audience=https://authenticate.opteryx.app'
+```
+
+or, in Python, `GoogleWorkloadAuthenticator()` from `opteryx-upload` does the
+fetch and the exchange.
+
+**A human's Google token is refused.** A person signing in with Google gets a
+token from the same issuer with the same shape of `sub`, so this service
+additionally requires the `email` claim to end `gserviceaccount.com` - no
+human's does. That makes the exclusion structural rather than dependent on the
+audience allowlist being configured correctly. A token with no `email` claim
+is refused for the same reason.
 
 **What the workflow needs**
 
@@ -298,7 +345,7 @@ deliberately does not say by what.
 **Service accounts require a billing account.** The owner must be an active
 member of one, and the service account is attached to it as a member of its
 own, so its usage lands on that bill. How many a plan may hold is
-billing.opteryx's to decide (`GET /v1/accounts/{id}/service-accounts` reports
+control.opteryx's to decide (`GET /v1/accounts/{id}/service-accounts` reports
 the quota). Two failure modes to expect:
 
 | Status | Meaning |
@@ -306,7 +353,7 @@ the quota). Two failure modes to expect:
 | 402 | The owner has no billing account, or the plan has no room for another |
 | 503 | The billing service could not be reached — nothing was created, retry |
 
-There is no unbilled service account: the seat is claimed at billing.opteryx
+There is no unbilled service account: the seat is claimed at control.opteryx
 *before* the identity is written here, and released if that write fails. The
 other order risks the worse failure — an identity that authenticates and bills
 nobody.
@@ -674,14 +721,14 @@ curl -X POST https://authenticate.opteryx.app/token \
 RFC 8693 token exchange, used for credential-less CI authentication. The caller
 presents an OIDC token its CI platform minted for it and receives the access
 token the bound client would have got from `client_credentials`. See
-[Credential-less CI Authentication](#credential-less-ci-authentication-github-oidc).
+[Credential-less Workload Authentication](#credential-less-workload-authentication-oidc).
 
 **Form Parameters:**
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | grant_type | string | yes | Must be "urn:ietf:params:oauth:grant-type:token-exchange" |
-| subject_token | string | yes | The workload's OIDC token (a GitHub Actions ID token) |
+| subject_token | string | yes | The workload's OIDC token - a GitHub Actions ID token, or a GCP identity token |
 | subject_token_type | string | no | `urn:ietf:params:oauth:token-type:jwt` (default) or `...:id_token` |
 
 **Example Request:**
@@ -704,14 +751,16 @@ caller can switch between the two without changing anything else.
 
 **Verification performed:**
 
-1. Signature against the issuer's JWKS, algorithm pinned to RS256 (cached one
-   hour; refetched when GitHub rotates to an unseen `kid`, rate-limited so junk
-   `kid`s cannot amplify requests at the provider)
-2. `iss` is a known provider
+1. `iss` names a known provider, which decides everything below
+2. Signature against that provider's JWKS, algorithm pinned to RS256 (cached
+   one hour; refetched when the provider rotates to an unseen `kid`,
+   rate-limited so junk `kid`s cannot amplify requests at it)
 3. `aud` is one this service accepts (`GITHUB_OIDC_AUDIENCE`)
 4. `exp` / `iat` / `nbf`, with 30s of clock skew
-5. `repository_id` resolves to a registered binding whose `job_workflow_ref`
-   pin, `audience` pin and expiry all admit the token
+5. Any provider-specific check - for Google, that the token belongs to a
+   service account rather than a person
+6. The provider's subject claim resolves to a registered binding whose
+   `constraints`, `audience` pin and expiry all admit the token
 
 Every failure returns the same opaque `401 authentication failed` with
 `WWW-Authenticate: Bearer error="invalid_grant"`. The reason goes to the log:
@@ -1001,14 +1050,18 @@ clients/{client_id}/
 ```
 clients/{client_id}/
   auth_tokens/{cred_id}/
-    - type: string ("github-oidc")
-    - provider: string ("github")
-    - federation_key: string ("github:repository_id:{repository_id}") - the
-      indexed lookup key; one packed field so the collection-group query is a
-      single equality filter, served by Firestore's automatic index
-    - repository_id: string (numeric, immutable - what is matched)
-    - repository: string ("owner/name", for humans; never matched)
-    - job_workflow_ref: string | null (optional exact pin)
+    - type: string ("github-oidc" | "google-oidc")
+    - provider: string ("github" | "google")
+    - federation_key: string ("{provider}:{subject}") - the indexed lookup
+      key; one packed field so the collection-group query is a single equality
+      filter, served by Firestore's automatic index. The provider is in the
+      key because both providers mint numeric ids, and a repository id must
+      never match a service account that happens to share the digits
+    - subject: string (the provider's immutable id - what is matched)
+    - label: string ("owner/name", or the service account email; for humans,
+      never matched)
+    - constraints: map[string]string (claims pinned exactly, e.g.
+      {"job_workflow_ref": "..."})
     - audience: string | null (optional extra audience pin)
     - created_at / expires_at / last_used_at: timestamp
     - scopes: array[string]
@@ -1035,7 +1088,7 @@ credentials subcollection, same principal string. `type` and `owner` are the
 only things that distinguish it, and `owner` is what lets someone other than
 the client itself manage its credentials.
 
-Its billing membership lives in billing.opteryx
+Its billing membership lives in control.opteryx
 (`billing_accounts/{id}/members/{client_id}`, `role: "service_account"`), not
 here.
 

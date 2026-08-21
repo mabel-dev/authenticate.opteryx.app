@@ -68,8 +68,7 @@ class CreateCredentialRequest(BaseModel):
     expires_in_days: Optional[int] = Field(
         90,
         description=(
-            "Lifetime of the credential in days. Pass null for a credential that "
-            "never expires."
+            "Lifetime of the credential in days. Pass null for a credential that never expires."
         ),
     )
     scopes: list[str] = Field(
@@ -112,33 +111,41 @@ class CredentialMetadata(BaseModel):
     last_used_at: str | None
     # Populated only for federated (credential-less) bindings.
     provider: str | None = None
-    repository: str | None = None
-    repository_id: str | None = None
-    job_workflow_ref: str | None = None
+    subject: str | None = None
+    label: str | None = None
+    constraints: dict[str, str] | None = None
 
 
 class RegisterFederatedCredentialRequest(BaseModel):
-    repository_id: str = Field(
+    provider: str = Field(
+        "github",
+        description="The OIDC provider the workload authenticates with: 'github' or 'google'.",
+    )
+    subject: str = Field(
         ...,
         description=(
-            "Numeric GitHub repository id, as it appears in the `repository_id` claim. "
-            "Not the `owner/name` - names are recycled after a rename, transfer or "
-            "delete, ids are not."
+            "The provider's immutable identifier for the workload. For 'github', the "
+            "numeric repository id (the `repository_id` claim) - not `owner/name`. For "
+            "'google', the service account's numeric unique id (its `sub` claim) - not "
+            "its email. Names are recycled after a rename, transfer, or a delete and "
+            "recreate; these ids are not."
         ),
     )
-    repository: Optional[str] = Field(
+    label: Optional[str] = Field(
         None,
         description=(
-            "The `owner/name` this id belongs to. Recorded so a human reading the "
-            "credential list can tell what it is; never used for matching."
+            "The readable name this id belongs to - `owner/name`, or the service "
+            "account email. Recorded so a human reading the credential list can tell "
+            "what it is; never used for matching."
         ),
     )
-    job_workflow_ref: Optional[str] = Field(
-        None,
+    constraints: dict[str, str] = Field(
+        default_factory=dict,
         description=(
-            "Optional exact `job_workflow_ref` to pin, narrowing the binding from any "
-            "workflow in the repository to one workflow file on one ref, e.g. "
-            "'owner/repo/.github/workflows/deploy.yaml@refs/heads/main'."
+            "Claims to pin exactly, narrowing the binding further. For 'github': "
+            "`job_workflow_ref` (one workflow file on one ref), `ref`, `environment`. "
+            "For 'google': `email`. Pinning a claim the provider does not issue is "
+            "rejected rather than silently never matching."
         ),
     )
     audience: Optional[str] = Field(
@@ -170,9 +177,12 @@ class RegisterFederatedCredentialRequest(BaseModel):
     model_config = {
         "json_schema_extra": {
             "example": {
-                "repository_id": "123456789",
-                "repository": "mabel-dev/opteryx-core",
-                "job_workflow_ref": "mabel-dev/opteryx-core/.github/workflows/scan.yaml@refs/heads/main",
+                "provider": "github",
+                "subject": "123456789",
+                "label": "mabel-dev/opteryx-core",
+                "constraints": {
+                    "job_workflow_ref": "mabel-dev/opteryx-core/.github/workflows/scan.yaml@refs/heads/main"
+                },
                 "expires_in_days": None,
                 "scopes": [],
                 "permissions": [["security.*", "writer"]],
@@ -185,9 +195,9 @@ class RegisterFederatedCredentialResponse(BaseModel):
     client_id: str
     credential_id: str
     provider: str
-    repository_id: str
-    repository: str | None
-    job_workflow_ref: str | None
+    subject: str
+    label: str | None
+    constraints: dict[str, str]
     audience: str
 
 
@@ -246,16 +256,17 @@ async def register_federated_credential(
     authorization: Optional[str] = Header(None),
     x_admin_token: Optional[str] = Header(None),
 ):
-    """Register a GitHub Actions repository as a credential-less credential.
+    """Register a workload as a credential-less credential.
 
-    A workflow in the registered repository can then exchange its GitHub OIDC
-    token for an Opteryx access token at `/token`, with no stored client secret
-    anywhere in the loop. The token it receives is the one the
-    `client_credentials` grant issues for this same `client_id` - same policies,
-    same lifetime - so nothing downstream needs to change.
+    A GitHub Actions workflow, or a GCP service account, can then exchange the
+    OIDC token its platform mints for it for an Opteryx access token at
+    `/token`, with no stored client secret anywhere in the loop. The token it
+    receives is the one the `client_credentials` grant issues for this same
+    `client_id` - same policies, same lifetime - so nothing downstream needs
+    to change.
 
-    The workflow must request the audience this service expects and grant
-    itself `permissions: id-token: write`.
+    The workload must request the audience this service expects. A GitHub
+    workflow additionally needs `permissions: id-token: write`.
 
     Callers may register bindings for their own client_id (authenticated via
     bearer token) or, with an admin token, for any client_id.
@@ -270,11 +281,12 @@ async def register_federated_credential(
     _authorize_client_access(client_id, authorization, x_admin_token)
 
     try:
-        cred_id, metadata = await federated_credentials.register_github_credential(
+        cred_id, metadata = await federated_credentials.register_credential(
             client_id=client_id,
-            repository_id=request.repository_id,
-            repository=request.repository,
-            job_workflow_ref=request.job_workflow_ref,
+            provider_name=request.provider,
+            subject=request.subject,
+            label=request.label,
+            constraints=request.constraints,
             audience=request.audience,
             expires_in_days=request.expires_in_days,
             scopes=request.scopes,
@@ -285,16 +297,16 @@ async def register_federated_credential(
 
     logger.info(
         f"Registered federated credential {cred_id} for client {client_id} "
-        f"(repository_id={request.repository_id}, repository={request.repository})"
+        f"(provider={request.provider}, subject={request.subject}, label={request.label})"
     )
 
     return {
         "client_id": client_id,
         "credential_id": cred_id,
         "provider": metadata["provider"],
-        "repository_id": metadata["repository_id"],
-        "repository": metadata["repository"],
-        "job_workflow_ref": metadata["job_workflow_ref"],
+        "subject": metadata["subject"],
+        "label": metadata["label"],
+        "constraints": metadata["constraints"],
         "audience": request.audience or federated_credentials.allowed_audiences()[0],
     }
 
@@ -334,9 +346,9 @@ async def list_credentials(
                 "last_used_at": last_used_at.isoformat() if last_used_at else None,
                 # None for PATs; set for federated bindings
                 "provider": cred.get("provider"),
-                "repository": cred.get("repository"),
-                "repository_id": cred.get("repository_id"),
-                "job_workflow_ref": cred.get("job_workflow_ref"),
+                "subject": cred.get("subject"),
+                "label": cred.get("label"),
+                "constraints": cred.get("constraints"),
             }
         )
 

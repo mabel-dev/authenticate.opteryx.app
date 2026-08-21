@@ -1,32 +1,54 @@
 #!/usr/bin/env python3
-"""Register a GitHub Actions repository as a credential-less credential.
+"""Register a workload as a credential-less credential.
 
-After this, a workflow in that repository can exchange its GitHub OIDC token
-for an Opteryx access token - no `client_id`/`client_secret` stored as repo
-secrets. The token it gets is the same one the `client_credentials` grant
-mints for `client_id`, so nothing downstream changes.
+After this, the workload can exchange the OIDC token its platform already
+mints for it for an Opteryx access token - no `client_id`/`client_secret`
+stored anywhere. The token it gets is the same one the `client_credentials`
+grant mints for `client_id`, so nothing downstream changes.
 
-Usage:
-  python scripts/register_federated_credential.py <client_id> --repository-id 123456789 \
-      [--repository owner/name] \
-      [--job-workflow-ref owner/name/.github/workflows/scan.yaml@refs/heads/main] \
-      [--audience https://authenticate.opteryx.app] \
-      [--expires-in-days 365] \
-      [--scope read --scope write] \
+GitHub Actions:
+
+  python scripts/register_federated_credential.py <client_id> \
+      --repository owner/name \
+      [--repository-id 123456789] \
+      [--job-workflow-ref owner/name/.github/workflows/scan.yaml@refs/heads/main]
+
+  Pass `--repository` alone and this script looks the id up, using GITHUB_TOKEN
+  / GH_TOKEN if the repository is private. Or find it yourself with:
+
+      gh api repos/OWNER/NAME --jq .id
+
+  The workflow then needs:
+
+      permissions:
+        id-token: write
+
+GCP service account:
+
+  python scripts/register_federated_credential.py <client_id> \
+      --service-account scanner@my-project.iam.gserviceaccount.com \
+      [--service-account-id 114835721098765432109]
+
+  Pass `--service-account` alone and this script looks the unique id up with
+  Application Default Credentials. Or find it yourself with:
+
+      gcloud iam service-accounts describe <email> --format='value(uniqueId)'
+
+  Anything running as that service account - Cloud Run, a GCE VM, a Cloud
+  Function - can then fetch a token from the metadata server for the audience
+  printed at the end.
+
+Common options:
+
+      [--audience https://authenticate.opteryx.app]
+      [--expires-in-days 365]
+      [--scope read --scope write]
       [--permission 'security.*:writer']
 
-The repository *id* is what gets matched, never the name: names are freed for
-anyone to claim when a repo is renamed, transferred or deleted. Find it with:
-
-  gh api repos/OWNER/NAME --jq .id
-
-or pass `--repository owner/name` alone and this script will look it up, using
-GITHUB_TOKEN / GH_TOKEN if the repository is private.
-
-The workflow then needs:
-
-  permissions:
-    id-token: write
+What gets matched is always the immutable id, never the name: repositories are
+renamed, transferred and deleted, service accounts are deleted and recreated,
+and in both cases the name becomes available to somebody else. The ids are
+never reissued.
 
 Note: requires GOOGLE_APPLICATION_CREDENTIALS or being on GCP with proper IAM.
 """
@@ -67,6 +89,40 @@ def lookup_repository_id(repository: str) -> str:
     return str(response.json()["id"])
 
 
+def lookup_service_account_id(email: str) -> str:
+    """Resolve a service account email to its immutable `uniqueId`.
+
+    Uses Application Default Credentials, which the operator running this
+    already needs for the Firestore write below.
+    """
+    try:
+        import google.auth
+        import google.auth.transport.requests
+        import requests
+    except ImportError as exc:  # pragma: no cover - dependency is installed in the image
+        raise SystemExit(f"google-auth is required to look up a service account: {exc}")
+
+    credentials, project = google.auth.default(
+        scopes=["https://www.googleapis.com/auth/cloud-platform"]
+    )
+    credentials.refresh(google.auth.transport.requests.Request())
+
+    response = requests.get(
+        f"https://iam.googleapis.com/v1/projects/-/serviceAccounts/{email}",
+        headers={"Authorization": f"Bearer {credentials.token}"},
+        timeout=10,
+    )
+    if response.status_code == 404:
+        raise SystemExit(
+            f"service account {email} not found - check the email, or pass "
+            "--service-account-id directly"
+        )
+    if response.status_code != 200:
+        raise SystemExit(f"IAM API returned HTTP {response.status_code} for {email}")
+
+    return str(response.json()["uniqueId"])
+
+
 def parse_permission(value: str) -> list[str]:
     """Parse a `pattern:role` permission argument."""
     pattern, _, role = value.rpartition(":")
@@ -75,18 +131,60 @@ def parse_permission(value: str) -> list[str]:
     return [pattern, role]
 
 
+def resolve(args, parser) -> tuple[str, str, str, dict]:
+    """Work out which provider was asked for, and its subject/label/constraints."""
+    github = bool(args.repository or args.repository_id)
+    google = bool(args.service_account or args.service_account_id)
+
+    if github and google:
+        parser.error("give either a repository or a service account, not both")
+    if not github and not google:
+        parser.error(
+            "one of --repository/--repository-id or --service-account/"
+            "--service-account-id is required"
+        )
+
+    if github:
+        if args.job_workflow_ref and not args.repository_id and not args.repository:
+            parser.error("--job-workflow-ref needs a repository")
+        subject = args.repository_id
+        if not subject:
+            subject = lookup_repository_id(args.repository)
+            print(f"Resolved {args.repository} to repository id {subject}")
+        constraints = {"job_workflow_ref": args.job_workflow_ref} if args.job_workflow_ref else {}
+        return federated_credentials.PROVIDER_GITHUB, subject, args.repository, constraints
+
+    subject = args.service_account_id
+    if not subject:
+        subject = lookup_service_account_id(args.service_account)
+        print(f"Resolved {args.service_account} to unique id {subject}")
+    return federated_credentials.PROVIDER_GOOGLE, subject, args.service_account, {}
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("client_id", help="Client the workload authenticates as")
-    parser.add_argument(
-        "--repository-id",
-        help="Numeric GitHub repository id (looked up from --repository if omitted)",
+    parser = argparse.ArgumentParser(
+        description=__doc__.splitlines()[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--repository", help="owner/name, recorded for humans")
-    parser.add_argument(
+    parser.add_argument("client_id", help="Client the workload authenticates as")
+
+    github = parser.add_argument_group("GitHub Actions")
+    github.add_argument("--repository", help="owner/name")
+    github.add_argument(
+        "--repository-id", help="Numeric repository id (looked up from --repository if omitted)"
+    )
+    github.add_argument(
         "--job-workflow-ref",
         help="Pin to one workflow file on one ref, e.g. owner/name/.github/workflows/x.yaml@refs/heads/main",
     )
+
+    google = parser.add_argument_group("GCP service account")
+    google.add_argument("--service-account", help="Service account email")
+    google.add_argument(
+        "--service-account-id",
+        help="Numeric unique id (looked up from --service-account if omitted)",
+    )
+
     parser.add_argument("--audience", help="Audience this binding additionally requires")
     parser.add_argument(
         "--expires-in-days",
@@ -103,20 +201,16 @@ def main():
     )
     args = parser.parse_args()
 
-    repository_id = args.repository_id
-    if not repository_id:
-        if not args.repository:
-            parser.error("one of --repository-id or --repository is required")
-        repository_id = lookup_repository_id(args.repository)
-        print(f"Resolved {args.repository} to repository_id {repository_id}")
+    provider, subject, label, constraints = resolve(args, parser)
 
     try:
         cred_id, metadata = asyncio.run(
-            federated_credentials.register_github_credential(
+            federated_credentials.register_credential(
                 client_id=args.client_id,
-                repository_id=repository_id,
-                repository=args.repository,
-                job_workflow_ref=args.job_workflow_ref,
+                provider_name=provider,
+                subject=subject,
+                label=label,
+                constraints=constraints,
                 audience=args.audience,
                 expires_in_days=args.expires_in_days,
                 scopes=args.scope,
@@ -129,17 +223,35 @@ def main():
     audience = args.audience or federated_credentials.allowed_audiences()[0]
 
     print(f"Registered federated credential {cred_id} for client {args.client_id}")
-    print(f"  repository_id:    {metadata['repository_id']}")
-    print(f"  repository:       {metadata['repository'] or '(not recorded)'}")
-    print(f"  job_workflow_ref: {metadata['job_workflow_ref'] or '(any workflow in the repo)'}")
-    print(f"  expires_at:       {metadata['expires_at'] or 'never'}")
+    print(f"  provider:    {metadata['provider']}")
+    print(f"  subject:     {metadata['subject']}")
+    print(f"  label:       {metadata['label'] or '(not recorded)'}")
+    print(f"  constraints: {metadata['constraints'] or '(none - any workload with this identity)'}")
+    print(f"  expires_at:  {metadata['expires_at'] or 'never'}")
     print()
-    print("The workflow needs `permissions: id-token: write` and must request the")
-    print(f"audience {audience}. In Python:")
-    print()
-    print("    from opteryx_upload import GitHubOIDCAuthenticator")
-    print()
-    print(f'    token = GitHubOIDCAuthenticator(audience="{audience}")')
+
+    if provider == federated_credentials.PROVIDER_GITHUB:
+        print("The workflow needs `permissions: id-token: write` and must request the")
+        print(f"audience {audience}. In Python:")
+        print()
+        print("    from opteryx_upload import GitHubOIDCAuthenticator")
+        print()
+        print(f'    token = GitHubOIDCAuthenticator(audience="{audience}")')
+    else:
+        print(f"The workload must fetch an identity token for audience {audience}.")
+        print("On any GCP compute surface running as this service account:")
+        print()
+        print("    curl -H 'Metadata-Flavor: Google' \\")
+        print(
+            "      'http://metadata.google.internal/computeMetadata/v1/instance/"
+            f"service-accounts/default/identity?audience={audience}'"
+        )
+        print()
+        print("or in Python:")
+        print()
+        print("    from opteryx_upload import GoogleWorkloadAuthenticator")
+        print()
+        print(f'    token = GoogleWorkloadAuthenticator(audience="{audience}")')
 
 
 if __name__ == "__main__":

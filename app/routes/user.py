@@ -13,7 +13,7 @@ from app.keys import public_jwk_for_date
 from app.validation import validate_kid
 
 logger = get_logger()
-router = APIRouter()
+router = APIRouter(tags=["User"])
 
 
 @router.get(

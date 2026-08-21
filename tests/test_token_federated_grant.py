@@ -27,7 +27,11 @@ from test_federated_credentials import REPOSITORY  # noqa: E402
 from test_federated_credentials import REPOSITORY_ID  # noqa: E402
 from test_federated_credentials import WORKFLOW_REF  # noqa: E402
 from test_federated_credentials import binding  # noqa: E402
+from test_federated_credentials import GOOGLE_JWKS  # noqa: E402
+from test_federated_credentials import SERVICE_ACCOUNT_EMAIL  # noqa: E402
+from test_federated_credentials import SERVICE_ACCOUNT_ID  # noqa: E402
 from test_federated_credentials import github_token  # noqa: E402
+from test_federated_credentials import google_token  # noqa: E402
 from test_federated_credentials import use_bindings  # noqa: E402
 
 CLIENT_ID = "scan-uploader"
@@ -100,13 +104,17 @@ def test_registered_repository_gets_an_access_token(monkeypatch, signing_key):
 
 
 def test_workflow_pinned_binding_admits_the_pinned_workflow(monkeypatch):
-    use_bindings(monkeypatch, binding(client_id=CLIENT_ID, job_workflow_ref=WORKFLOW_REF))
+    use_bindings(
+        monkeypatch, binding(client_id=CLIENT_ID, constraints={"job_workflow_ref": WORKFLOW_REF})
+    )
 
     assert exchange(github_token()).status_code == 200
 
 
 def test_workflow_pinned_binding_rejects_another_workflow(monkeypatch):
-    use_bindings(monkeypatch, binding(client_id=CLIENT_ID, job_workflow_ref=WORKFLOW_REF))
+    use_bindings(
+        monkeypatch, binding(client_id=CLIENT_ID, constraints={"job_workflow_ref": WORKFLOW_REF})
+    )
 
     response = exchange(
         github_token(
@@ -211,7 +219,7 @@ def test_a_github_token_is_never_accepted_as_a_bearer_token(monkeypatch):
 
 def test_repository_id_is_matched_not_the_name(monkeypatch):
     """A repository renamed into the registered name, but with its own id."""
-    use_bindings(monkeypatch, binding(client_id=CLIENT_ID, repository_id="111111111"))
+    use_bindings(monkeypatch, binding(client_id=CLIENT_ID, subject="111111111"))
 
     response = exchange(github_token(repository=REPOSITORY, repository_id=REPOSITORY_ID))
 
@@ -239,3 +247,72 @@ def test_audience_config_is_honoured_end_to_end(monkeypatch):
 
     assert exchange(github_token(audience="https://upload.opteryx.app")).status_code == 200
     assert exchange(github_token(audience=AUDIENCE)).status_code == 401
+
+
+# Google -------------------------------------------------------------------
+
+
+def test_a_registered_gcp_service_account_gets_an_access_token(monkeypatch, signing_key):
+    """The same exchange, a different platform: nothing about the response or
+    the token it carries distinguishes the two."""
+    from app import federated_credentials as fc
+
+    _, public_pem, _ = signing_key
+    monkeypatch.setattr(
+        fc, "_fetch_jwks", lambda url: GOOGLE_JWKS if "googleapis" in url else GITHUB_JWKS
+    )
+    use_bindings(
+        monkeypatch,
+        binding(
+            client_id=CLIENT_ID,
+            provider=fc.PROVIDER_GOOGLE,
+            subject=SERVICE_ACCOUNT_ID,
+            label=SERVICE_ACCOUNT_EMAIL,
+        ),
+    )
+
+    response = exchange(google_token())
+
+    assert response.status_code == 200, response.text
+    claims = jwt.decode(
+        response.json()["access_token"],
+        public_pem,
+        algorithms=["RS256"],
+        options={"verify_aud": False},
+    )
+    assert claims["sub"] == CLIENT_ID
+    assert claims["policies"] == POLICIES
+
+
+def test_a_human_google_token_is_rejected(monkeypatch):
+    """A person signing in with Google must not be able to spend that token
+    here, even if their `sub` were somehow registered."""
+    from app import federated_credentials as fc
+
+    monkeypatch.setattr(
+        fc, "_fetch_jwks", lambda url: GOOGLE_JWKS if "googleapis" in url else GITHUB_JWKS
+    )
+    use_bindings(
+        monkeypatch,
+        binding(client_id=CLIENT_ID, provider=fc.PROVIDER_GOOGLE, subject=SERVICE_ACCOUNT_ID),
+    )
+
+    response = exchange(google_token(email="justin@example.com"))
+
+    assert response.status_code == 401
+
+
+def test_an_unregistered_service_account_is_rejected(monkeypatch):
+    from app import federated_credentials as fc
+
+    monkeypatch.setattr(
+        fc, "_fetch_jwks", lambda url: GOOGLE_JWKS if "googleapis" in url else GITHUB_JWKS
+    )
+    use_bindings(
+        monkeypatch,
+        binding(client_id=CLIENT_ID, provider=fc.PROVIDER_GOOGLE, subject=SERVICE_ACCOUNT_ID),
+    )
+
+    response = exchange(google_token(subject="999999999999999999999"))
+
+    assert response.status_code == 401

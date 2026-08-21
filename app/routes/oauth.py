@@ -32,7 +32,7 @@ from app.validation import validate_kid
 
 logger = get_logger()
 
-router = APIRouter()
+router = APIRouter(tags=["OAuth2/OIDC"])
 
 
 def _not_implemented(detail: str) -> None:

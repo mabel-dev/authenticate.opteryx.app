@@ -1,14 +1,18 @@
 """Federated (credential-less) credentials for machine clients.
 
-A CI job does not need a stored secret to prove who it is: its platform will
-already mint a short-lived, signed OIDC token describing the workload. This
-module accepts such a token, verifies it against the issuing platform's JWKS,
-and resolves it to a *registered binding* - a document that says "this
-workload is allowed to authenticate as this `client_id`".
+A workload does not need a stored secret to prove who it is: its platform will
+already mint a short-lived, signed OIDC token describing it. This module
+accepts such a token, verifies it against the issuing platform's JWKS, and
+resolves it to a *registered binding* - a document saying "this workload may
+authenticate as this `client_id`".
 
-GitHub Actions is the provider implemented today (`https://token.actions.
-githubusercontent.com`). The verifier is looked up by issuer, so a second
-platform is a `_VERIFIERS` entry rather than a second code path.
+Two providers today, both described by a `Provider` record rather than by
+their own code path:
+
+- **GitHub Actions** (`token.actions.githubusercontent.com`) - a workflow run.
+- **Google** (`accounts.google.com`) - a GCP service account, as presented by
+  a Cloud Run service, a GCE VM, a Cloud Function, or anything else that can
+  reach the metadata server.
 
 Deliberately NOT a new principal type. A federated binding is a second kind of
 credential on an existing machine client, stored beside that client's PATs in
@@ -19,20 +23,29 @@ the one the `client_credentials` grant already mints - same subject, same
 Bindings carry no `secret_hash`, so `client_credentials.verify_credential` and
 `verify_any_credential` skip them: a binding can never be presented as a PAT.
 
-Matching is on `repository_id`, the numeric repository identifier, never on
-`repository`. Repository *names* are recycled - rename, transfer, or delete a
-repo and the name is free for anyone to claim, at which point their workflow
-would inherit whatever the old name was granted. The id is immutable and never
-reissued. A binding may additionally pin `job_workflow_ref`, narrowing it from
-"any workflow in the repo" to one workflow file on one ref.
+**Matching is always on an immutable identifier, never on a name.** Each
+provider names the claim in `subject_claim`: GitHub's `repository_id`, not
+`repository`; Google's `sub`, not `email`. Both names are recycled - rename,
+transfer or delete a repo, or delete and recreate a service account, and the
+name is free for someone else to hold, at which point their workload would
+inherit whatever it was granted. The ids are never reissued. The readable name
+is stored as `label` for whoever reads the record, and is never matched.
+
+A binding may additionally pin claims via `constraints`, narrowing it from
+"any workload with this identity" to a specific one - for GitHub, a single
+workflow file on a single ref.
 """
 
 from __future__ import annotations
 
 import datetime
+import re
 import threading
 import time
 import uuid
+from dataclasses import dataclass
+from dataclasses import field
+from typing import Callable
 from typing import Optional
 
 import requests
@@ -47,18 +60,26 @@ from app.logging_utils import get_logger
 
 logger = get_logger()
 
-CREDENTIAL_TYPE = "github-oidc"
 PROVIDER_GITHUB = "github"
+PROVIDER_GOOGLE = "google"
 
 GITHUB_ISSUER = "https://token.actions.githubusercontent.com"
 GITHUB_JWKS_URL = f"{GITHUB_ISSUER}/.well-known/jwks"
 
-# The audience the workload must ask its platform for. GitHub defaults the
-# audience of an Actions OIDC token to the repository owner's URL, and a token
-# minted for one relying party must not be spendable at another - so the
-# default here is this service's own URL and the client has to request it
-# explicitly. Configurable, comma-separated, for services that federate
-# against a different name.
+# Google publishes both forms of its issuer and tokens carry either, so both
+# are accepted. Its JWKS is served from a fixed URL rather than the OIDC
+# discovery document - one fetch instead of two.
+GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
+GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+
+# Every Google service account's email ends here, and no human's does.
+GOOGLE_SERVICE_ACCOUNT_SUFFIX = "gserviceaccount.com"
+
+# The audience the workload must ask its platform for. Both providers let the
+# caller choose it, and a token minted for one relying party must not be
+# spendable at another - so the default is this service's own URL and the
+# client has to request it explicitly. Configurable, comma-separated, for
+# deployments that federate against a different name.
 DEFAULT_AUDIENCE = "https://authenticate.opteryx.app"
 
 # Bindings never expire by default: there is no secret to leak, so the usual
@@ -93,6 +114,99 @@ class FederatedCredentialError(Exception):
 
 def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
+
+
+# Providers ----------------------------------------------------------------
+
+
+def _require_google_service_account(claims: dict) -> None:
+    """Refuse a Google token that belongs to a person.
+
+    A human's Google ID token carries the same issuer and a numeric `sub`, so
+    without this the only thing standing between "sign in with Google" and "be
+    a service account" is the audience allowlist - one config entry away from
+    being wrong. Service account emails always end `gserviceaccount.com` and
+    no human's does, so this makes the exclusion structural.
+
+    A token with no `email` claim is refused for the same reason: it cannot be
+    shown to be a service account.
+    """
+    email = str(claims.get("email") or "").lower()
+    if not email.endswith(GOOGLE_SERVICE_ACCOUNT_SUFFIX):
+        raise FederatedCredentialError("not_a_service_account", f"email={email or '(absent)'}")
+
+
+@dataclass(frozen=True)
+class Provider:
+    """Everything that differs between one OIDC issuer and the next.
+
+    Adding a provider is a record here, not a branch in the verifier: the
+    signature check, audience check, clock checks, JWKS caching and binding
+    lookup are identical for all of them, and the only things that vary are
+    which claim is the immutable identity, which is the readable name, and
+    which may be pinned.
+    """
+
+    name: str
+    issuers: tuple[str, ...]
+    jwks_url: str
+    #: `get_config` key overriding `jwks_url`, for tests and for pinning.
+    jwks_config_key: str
+    #: The immutable claim a binding matches on. Never a name.
+    subject_claim: str
+    #: What a valid subject looks like. Both providers' are numeric strings;
+    #: checked so a name pasted into the wrong field is refused at
+    #: registration rather than silently never matching.
+    subject_pattern: re.Pattern
+    #: Human-readable description of the subject, for error messages.
+    subject_description: str
+    #: The readable name, stored for whoever reads the record. Never matched.
+    label_claim: Optional[str]
+    #: Claims a binding may pin, narrowing it further.
+    constraint_claims: frozenset = field(default_factory=frozenset)
+    #: Extra checks on the verified claims, beyond signature and audience.
+    validate: Optional[Callable[[dict], None]] = None
+
+
+GITHUB = Provider(
+    name=PROVIDER_GITHUB,
+    issuers=(GITHUB_ISSUER,),
+    jwks_url=GITHUB_JWKS_URL,
+    jwks_config_key="GITHUB_OIDC_JWKS_URL",
+    subject_claim="repository_id",
+    subject_pattern=re.compile(r"^\d+$"),
+    subject_description="the numeric GitHub repository id",
+    label_claim="repository",
+    # `job_workflow_ref` narrows a repository to one workflow file on one ref.
+    # `ref` and `environment` are offered for the same reason - they are the
+    # other two claims an operator plausibly wants to hold fixed.
+    constraint_claims=frozenset({"job_workflow_ref", "ref", "environment"}),
+)
+
+GOOGLE = Provider(
+    name=PROVIDER_GOOGLE,
+    issuers=GOOGLE_ISSUERS,
+    jwks_url=GOOGLE_JWKS_URL,
+    jwks_config_key="GOOGLE_OIDC_JWKS_URL",
+    # The service account's unique id. `email` is the recycled one: delete a
+    # service account and recreate it with the same name and the email comes
+    # back, the `sub` does not.
+    subject_claim="sub",
+    subject_pattern=re.compile(r"^\d+$"),
+    subject_description="the service account's numeric unique id (its `sub` claim)",
+    label_claim="email",
+    # Belt and braces for an operator who wants the email held fixed too. It
+    # is derived from the subject, so pinning it adds nothing on its own - but
+    # it costs nothing and reads as an explicit assertion.
+    constraint_claims=frozenset({"email"}),
+    validate=_require_google_service_account,
+)
+
+PROVIDERS = {provider.name: provider for provider in (GITHUB, GOOGLE)}
+
+#: Issuer -> provider. Dispatch is by `iss`, so an unrecognised issuer never
+#: reaches a verifier at all.
+_BY_ISSUER = {issuer: provider for provider in PROVIDERS.values() for issuer in provider.issuers}
 
 
 # JWKS retrieval ------------------------------------------------------------
@@ -190,11 +304,11 @@ def _token_audiences(claims: dict) -> list[str]:
     return []
 
 
-def verify_github_token(token: str, audiences: Optional[list[str]] = None) -> dict:
-    """Verify a GitHub Actions OIDC token and return its verified claims.
+def verify_token(token: str, provider: Provider, audiences: Optional[list[str]] = None) -> dict:
+    """Verify a workload token from `provider` and return its verified claims.
 
     Raises FederatedCredentialError on anything that is not a currently-valid
-    token minted by GitHub for one of `audiences`.
+    token minted by that issuer for one of `audiences`.
     """
     audiences = audiences or allowed_audiences()
 
@@ -203,7 +317,7 @@ def verify_github_token(token: str, audiences: Optional[list[str]] = None) -> di
     except JWTError as exc:
         raise FederatedCredentialError("malformed_token", str(exc)) from exc
 
-    jwks_url = get_config("GITHUB_OIDC_JWKS_URL", GITHUB_JWKS_URL)
+    jwks_url = get_config(provider.jwks_config_key, provider.jwks_url)
     jwks = get_jwks(jwks_url, header.get("kid"))
 
     try:
@@ -214,7 +328,7 @@ def verify_github_token(token: str, audiences: Optional[list[str]] = None) -> di
             # a verifier gets talked into treating a public key as an HMAC
             # secret, or into skipping the signature altogether.
             algorithms=["RS256"],
-            issuer=GITHUB_ISSUER,
+            issuer=provider.issuers,
             options={
                 # Audience is checked below against a list; jose only compares
                 # against a single value.
@@ -240,16 +354,14 @@ def verify_github_token(token: str, audiences: Optional[list[str]] = None) -> di
             "audience_mismatch", f"presented={presented} expected={audiences}"
         )
 
-    if not str(claims.get("repository_id") or "").strip():
-        raise FederatedCredentialError("missing_repository_id")
+    subject = str(claims.get(provider.subject_claim) or "").strip()
+    if not subject:
+        raise FederatedCredentialError("missing_subject", f"claim={provider.subject_claim}")
+
+    if provider.validate is not None:
+        provider.validate(claims)
 
     return claims
-
-
-# Issuer -> verifier, and issuer -> provider name. A second CI platform is an
-# entry in each, not a second branch in the token endpoint.
-_VERIFIERS = {GITHUB_ISSUER: verify_github_token}
-_PROVIDERS = {GITHUB_ISSUER: PROVIDER_GITHUB}
 
 
 def verify_subject_token(token: str) -> dict:
@@ -259,48 +371,53 @@ def verify_subject_token(token: str) -> dict:
     except JWTError as exc:
         raise FederatedCredentialError("malformed_token", str(exc)) from exc
 
-    issuer = unverified.get("iss")
-    verifier = _VERIFIERS.get(issuer)
-    if verifier is None:
-        raise FederatedCredentialError("unknown_issuer", f"iss={issuer}")
+    provider = _BY_ISSUER.get(unverified.get("iss"))
+    if provider is None:
+        raise FederatedCredentialError("unknown_issuer", f"iss={unverified.get('iss')}")
 
-    return verifier(token)
+    return verify_token(token, provider)
 
 
 # Binding storage -----------------------------------------------------------
 
 
-def federation_key(provider: str, repository_id: str) -> str:
+def federation_key(provider: str, subject: str) -> str:
     """The indexed lookup key for a binding.
 
-    One packed field rather than `provider == x AND repository_id == y`: a
-    single-field equality filter is served by Firestore's automatic
-    collection-group index, so registering a repository needs no index
-    deployment.
+    One packed field rather than `provider == x AND subject == y`: a single
+    equality filter is served by Firestore's automatic collection-group index,
+    so registering a workload needs no index deployment. The provider is in
+    the key because subjects are only unique within one - two providers could
+    both mint numeric ids, and a GitHub repository id must never match a
+    Google service account that happens to share the digits.
     """
-    return f"{provider}:repository_id:{repository_id}"
+    return f"{provider}:{subject}"
 
 
-async def register_github_credential(
+async def register_credential(
     client_id: str,
-    repository_id: str,
+    provider_name: str,
+    subject: str,
     *,
-    repository: Optional[str] = None,
-    job_workflow_ref: Optional[str] = None,
+    label: Optional[str] = None,
+    constraints: Optional[dict] = None,
     audience: Optional[str] = None,
     expires_in_days: Optional[int] = None,
     scopes: Optional[list[str]] = None,
     permissions: Optional[list[list[str]]] = None,
 ) -> tuple[str, dict]:
-    """Register a GitHub Actions repository as a credential for `client_id`.
+    """Register a workload as a credential for `client_id`.
 
     Args:
         client_id: Client the workload authenticates as
-        repository_id: Numeric GitHub repository id (immutable; not the name)
-        repository: `owner/name`, stored for humans reading the record only -
-            never matched against, because names are recycled
-        job_workflow_ref: Optional exact `job_workflow_ref` to pin, e.g.
-            `owner/repo/.github/workflows/deploy.yaml@refs/heads/main`
+        provider_name: "github" or "google"
+        subject: The provider's immutable identifier - a GitHub numeric
+            repository id, or a Google service account's numeric `sub`
+        label: The readable name (`owner/name`, or the service account email),
+            stored for humans reading the record. Never matched against,
+            because names are recycled and ids are not
+        constraints: Claims to pin exactly, from the provider's
+            `constraint_claims` - e.g. `{"job_workflow_ref": "..."}`
         audience: Optional audience this binding additionally requires, for a
             service that accepts several
         expires_in_days: Days until the binding lapses (max 365), or None to
@@ -311,9 +428,23 @@ async def register_github_credential(
     Returns:
         tuple of (credential_id, credential_metadata)
     """
-    repository_id = str(repository_id).strip()
-    if not repository_id.isdigit():
-        raise ValueError("repository_id must be the numeric GitHub repository id")
+    provider = PROVIDERS.get(provider_name)
+    if provider is None:
+        raise ValueError(f"unknown provider '{provider_name}'; expected one of {sorted(PROVIDERS)}")
+
+    subject = str(subject).strip()
+    if not provider.subject_pattern.match(subject):
+        raise ValueError(f"subject must be {provider.subject_description}")
+
+    constraints = {key: value for key, value in (constraints or {}).items() if value}
+    unknown = set(constraints) - provider.constraint_claims
+    if unknown:
+        # A pin on a claim the provider never issues would silently never
+        # match, which looks exactly like a binding that does not work.
+        raise ValueError(
+            f"{provider.name} bindings cannot pin {sorted(unknown)}; "
+            f"available: {sorted(provider.constraint_claims)}"
+        )
 
     if expires_in_days is not None:
         if expires_in_days > MAX_BINDING_DAYS:
@@ -330,12 +461,12 @@ async def register_github_credential(
     )
 
     metadata = {
-        "type": CREDENTIAL_TYPE,
-        "provider": PROVIDER_GITHUB,
-        "federation_key": federation_key(PROVIDER_GITHUB, repository_id),
-        "repository_id": repository_id,
-        "repository": repository,
-        "job_workflow_ref": job_workflow_ref,
+        "type": f"{provider.name}-oidc",
+        "provider": provider.name,
+        "federation_key": federation_key(provider.name, subject),
+        "subject": subject,
+        "label": label,
+        "constraints": constraints,
         "audience": audience,
         "created_at": now,
         "expires_at": expires_at,
@@ -350,18 +481,18 @@ async def register_github_credential(
     return cred_id, metadata
 
 
-def _binding_matches(data: dict, claims: dict, provider: str) -> bool:
+def _binding_matches(data: dict, claims: dict, provider: Provider) -> bool:
     """Whether a stored binding accepts these verified claims."""
-    if data.get("provider") != provider:
+    if data.get("provider") != provider.name:
         return False
 
     expires_at = data.get("expires_at")
     if isinstance(expires_at, datetime.datetime) and expires_at < _now():
         return False
 
-    pinned_workflow = data.get("job_workflow_ref")
-    if pinned_workflow and claims.get("job_workflow_ref") != pinned_workflow:
-        return False
+    for claim, expected in (data.get("constraints") or {}).items():
+        if claims.get(claim) != expected:
+            return False
 
     pinned_audience = data.get("audience")
     if pinned_audience and pinned_audience not in _token_audiences(claims):
@@ -374,21 +505,21 @@ async def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
     """Resolve verified claims to the binding that accepts them.
 
     Returns (client_id, credential_id, credential_metadata), or None when the
-    repository has no binding or none of its bindings match.
+    workload has no binding or none of its bindings match.
     """
-    provider = _PROVIDERS.get(claims.get("iss"))
+    provider = _BY_ISSUER.get(claims.get("iss"))
     if provider is None:
         return None
 
-    repository_id = str(claims.get("repository_id") or "").strip()
-    if not repository_id:
+    subject = str(claims.get(provider.subject_claim) or "").strip()
+    if not subject:
         return None
 
     from google.cloud.firestore import FieldFilter
 
     db = _get_firestore_client()
     query = db.collection_group(AUTH_TOKENS).where(
-        filter=FieldFilter("federation_key", "==", federation_key(provider, repository_id))
+        filter=FieldFilter("federation_key", "==", federation_key(provider.name, subject))
     )
 
     candidates = []
@@ -400,10 +531,10 @@ async def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
     if not candidates:
         return None
 
-    # A workflow-pinned binding beats a repository-wide one: if an operator has
-    # narrowed a repository to one workflow, that record's scopes and
-    # permissions are the ones they meant to apply.
-    candidates.sort(key=lambda item: bool(item[1].get("job_workflow_ref")), reverse=True)
+    # A binding that pins claims beats one that does not: if an operator has
+    # narrowed a workload to one workflow file, that record's scopes and
+    # permissions are the ones they meant to apply. Most pins first.
+    candidates.sort(key=lambda item: len(item[1].get("constraints") or {}), reverse=True)
     doc, data = candidates[0]
 
     client_id = doc.reference.parent.parent.id

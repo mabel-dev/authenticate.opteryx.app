@@ -229,18 +229,18 @@ def test_owner_may_register_a_federated_credential_on_their_account(client, acco
 
     async def fake_register(**kwargs):
         return "cred-1", {
-            "provider": "github",
-            "repository_id": kwargs["repository_id"],
-            "repository": kwargs["repository"],
-            "job_workflow_ref": None,
+            "provider": kwargs["provider_name"],
+            "subject": kwargs["subject"],
+            "label": kwargs["label"],
+            "constraints": {},
         }
 
-    monkeypatch.setattr(federated_credentials, "register_github_credential", fake_register)
+    monkeypatch.setattr(federated_credentials, "register_credential", fake_register)
 
     token = _bearer_token_for(OWNER, monkeypatch)
     resp = client.post(
         "/clients/scanbot/federated-credentials",
-        json={"repository_id": "123456789", "repository": "mabel-dev/opteryx-core"},
+        json={"subject": "123456789", "label": "mabel-dev/opteryx-core"},
         headers={"Authorization": token},
     )
 
@@ -274,7 +274,7 @@ def test_a_non_owner_may_not_touch_someone_elses_service_account(client, account
     token = _bearer_token_for("alice", monkeypatch)
     resp = client.post(
         "/clients/scanbot/federated-credentials",
-        json={"repository_id": "123456789"},
+        json={"subject": "123456789"},
         headers={"Authorization": token},
     )
 

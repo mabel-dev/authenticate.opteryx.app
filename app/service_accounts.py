@@ -21,7 +21,7 @@ claim and every downstream check treat `scanbot` exactly as they treat
 
 Service accounts require a billing account. The owner must be an active
 member of one, and the service account is attached to that account as a
-member of its own - billing.opteryx owns that record, and how many of them a
+member of its own - control.opteryx owns that record, and how many of them a
 plan may hold is what makes service accounts a paid feature. There is no
 unbilled machine principal.
 """
@@ -46,7 +46,8 @@ logger = get_logger()
 
 SERVICE_ACCOUNT_TYPE = "service_account"
 
-# billing.opteryx, which now serves from control.opteryx. Same
+# The control service, which absorbed billing.opteryx and policy.opteryx.
+# Same
 # "{SERVICE}_URL" convention as the rest of the fleet's inter-service config.
 BILLING_URL_ENV = "BILLING_URL"
 BILLING_URL_DEFAULT = "https://control.opteryx.app"
@@ -89,7 +90,7 @@ def claim_billing_seat(account_id: str, client_id: str, authorization: str) -> N
     """Attach `client_id` to `account_id` as a service account.
 
     The caller's own JWT is forwarded rather than a service-to-service
-    credential, the same choice billing.opteryx makes when it calls
+    credential, the same choice control.opteryx makes when it calls
     register.opteryx to send an invite: the audit trail should name the human
     who acted, not this service.
 
@@ -121,7 +122,7 @@ def claim_billing_seat(account_id: str, client_id: str, authorization: str) -> N
         detail = ""
 
     if response.status_code == 402:
-        # The plan is out of room. Pass its own words through - billing.opteryx
+        # The plan is out of room. Pass its own words through - control.opteryx
         # knows the limit and this service does not.
         raise ServiceAccountError(
             "plan_limit", detail or "this plan does not allow more service accounts"

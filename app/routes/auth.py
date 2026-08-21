@@ -50,7 +50,7 @@ def _remember_me_from_state(state: Optional[str]) -> bool:
     return bool(state) and state.endswith(".1")
 
 
-router = APIRouter()
+router = APIRouter(tags=["OAuth Sign-In"])
 
 
 async def _google_client() -> GoogleOAuth2:

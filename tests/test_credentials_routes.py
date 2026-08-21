@@ -147,7 +147,7 @@ def test_revoke_credential_rejects_other_users_token(client, monkeypatch):
 def test_register_federated_credential_requires_auth(client):
     resp = client.post(
         "/clients/my-client/federated-credentials",
-        json={"repository_id": "123456789"},
+        json={"subject": "123456789"},
     )
     assert resp.status_code == 401
 
@@ -156,7 +156,7 @@ def test_register_federated_credential_rejects_other_users_token(client, monkeyp
     token = _bearer_token_for("someone-else", monkeypatch)
     resp = client.post(
         "/clients/my-client/federated-credentials",
-        json={"repository_id": "123456789"},
+        json={"subject": "123456789"},
         headers={"Authorization": token},
     )
     assert resp.status_code == 403
@@ -170,21 +170,24 @@ def test_register_federated_credential_succeeds_for_own_client_id(client, monkey
     async def fake_register(**kwargs):
         captured.update(kwargs)
         return "cred-id", {
-            "provider": "github",
-            "repository_id": kwargs["repository_id"],
-            "repository": kwargs["repository"],
-            "job_workflow_ref": kwargs["job_workflow_ref"],
+            "provider": kwargs["provider_name"],
+            "subject": kwargs["subject"],
+            "label": kwargs["label"],
+            "constraints": kwargs["constraints"],
         }
 
-    monkeypatch.setattr(federated_credentials, "register_github_credential", fake_register)
+    monkeypatch.setattr(federated_credentials, "register_credential", fake_register)
 
     token = _bearer_token_for("my-client", monkeypatch)
     resp = client.post(
         "/clients/my-client/federated-credentials",
         json={
-            "repository_id": "123456789",
-            "repository": "mabel-dev/opteryx-core",
-            "job_workflow_ref": "mabel-dev/opteryx-core/.github/workflows/scan.yaml@refs/heads/main",
+            "provider": "github",
+            "subject": "123456789",
+            "label": "mabel-dev/opteryx-core",
+            "constraints": {
+                "job_workflow_ref": "mabel-dev/opteryx-core/.github/workflows/scan.yaml@refs/heads/main"
+            },
             "permissions": [["security.*", "writer"]],
         },
         headers={"Authorization": token},
@@ -193,7 +196,7 @@ def test_register_federated_credential_succeeds_for_own_client_id(client, monkey
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["credential_id"] == "cred-id"
-    assert body["repository_id"] == "123456789"
+    assert body["subject"] == "123456789"
     # No secret is minted, so there is none to return.
     assert "secret" not in body
     assert captured["client_id"] == "my-client"
@@ -204,14 +207,14 @@ def test_register_federated_credential_rejects_a_repository_name(client, monkeyp
     from app import federated_credentials
 
     async def fake_register(**kwargs):
-        raise ValueError("repository_id must be the numeric GitHub repository id")
+        raise ValueError("subject must be the numeric GitHub repository id")
 
-    monkeypatch.setattr(federated_credentials, "register_github_credential", fake_register)
+    monkeypatch.setattr(federated_credentials, "register_credential", fake_register)
 
     token = _bearer_token_for("my-client", monkeypatch)
     resp = client.post(
         "/clients/my-client/federated-credentials",
-        json={"repository_id": "mabel-dev/opteryx-core"},
+        json={"subject": "mabel-dev/opteryx-core"},
         headers={"Authorization": token},
     )
 
@@ -223,17 +226,17 @@ def test_admin_token_may_register_for_any_client(client, monkeypatch):
 
     async def fake_register(**kwargs):
         return "cred-id", {
-            "provider": "github",
-            "repository_id": kwargs["repository_id"],
-            "repository": None,
-            "job_workflow_ref": None,
+            "provider": kwargs["provider_name"],
+            "subject": kwargs["subject"],
+            "label": None,
+            "constraints": {},
         }
 
-    monkeypatch.setattr(federated_credentials, "register_github_credential", fake_register)
+    monkeypatch.setattr(federated_credentials, "register_credential", fake_register)
 
     resp = client.post(
         "/clients/any-client/federated-credentials",
-        json={"repository_id": "123456789"},
+        json={"subject": "123456789"},
         headers={"X-Admin-Token": "admin-secret"},
     )
 

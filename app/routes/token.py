@@ -274,9 +274,9 @@ async def token_endpoint(
         if binding is None:
             logger.warning(
                 "Token endpoint: no federated credential registered - "
-                f"repository={claims.get('repository')}, "
+                f"iss={claims.get('iss')}, sub={claims.get('sub')}, "
                 f"repository_id={claims.get('repository_id')}, "
-                f"job_workflow_ref={claims.get('job_workflow_ref')}"
+                f"email={claims.get('email')}"
             )
             raise HTTPException(
                 status_code=401,
@@ -287,8 +287,8 @@ async def token_endpoint(
         federated_client_id, cred_id, _ = binding
         logger.info(
             f"Token endpoint: federated exchange - client_id={federated_client_id}, "
-            f"credential_id={cred_id}, repository={claims.get('repository')}, "
-            f"repository_id={claims.get('repository_id')}"
+            f"credential_id={cred_id}, iss={claims.get('iss')}, "
+            f"subject={binding[2].get('subject')}, label={binding[2].get('label')}"
         )
 
         return _mint_machine_token(federated_client_id)

@@ -50,6 +50,11 @@ def jwks_for(public_pem: str, kid: str = GITHUB_KID) -> dict:
 GITHUB_JWKS = jwks_for(GITHUB_PUBLIC_PEM)
 
 
+def verify_token_for_github(token, audiences=None):
+    """Shorthand: every GitHub test verifies against the GitHub provider."""
+    return fc.verify_token(token, fc.GITHUB, audiences)
+
+
 def github_token(
     *,
     private_pem: str = GITHUB_PRIVATE_PEM,
@@ -166,20 +171,21 @@ def binding(
     *,
     client_id: str = "scan-uploader",
     doc_id: str = "cred-1",
-    repository_id: str = REPOSITORY_ID,
-    job_workflow_ref=None,
+    subject: str = REPOSITORY_ID,
+    label: str = REPOSITORY,
+    constraints=None,
     audience=None,
     expires_at=None,
     provider: str = fc.PROVIDER_GITHUB,
     **extra,
 ) -> FakeDoc:
     data = {
-        "type": fc.CREDENTIAL_TYPE,
+        "type": f"{provider}-oidc",
         "provider": provider,
-        "federation_key": fc.federation_key(provider, repository_id),
-        "repository_id": repository_id,
-        "repository": REPOSITORY,
-        "job_workflow_ref": job_workflow_ref,
+        "federation_key": fc.federation_key(provider, subject),
+        "subject": subject,
+        "label": label,
+        "constraints": constraints or {},
         "audience": audience,
         "expires_at": expires_at,
         "scopes": [],
@@ -200,7 +206,7 @@ def use_bindings(monkeypatch, *docs) -> FakeFirestore:
 
 
 def test_verify_accepts_a_well_formed_github_token():
-    claims = fc.verify_github_token(github_token())
+    claims = verify_token_for_github(github_token())
 
     assert claims["repository_id"] == REPOSITORY_ID
     assert claims["job_workflow_ref"] == WORKFLOW_REF
@@ -211,7 +217,7 @@ def test_verify_rejects_a_token_signed_by_someone_else():
     token = github_token(private_pem=IMPOSTOR_PRIVATE_PEM)
 
     with pytest.raises(fc.FederatedCredentialError) as exc:
-        fc.verify_github_token(token)
+        verify_token_for_github(token)
 
     assert exc.value.reason == "invalid_signature"
 
@@ -220,7 +226,7 @@ def test_verify_rejects_an_expired_token():
     token = github_token(issued_ago_seconds=3600, lifetime_seconds=600)
 
     with pytest.raises(fc.FederatedCredentialError) as exc:
-        fc.verify_github_token(token)
+        verify_token_for_github(token)
 
     assert exc.value.reason == "expired_token"
 
@@ -230,13 +236,13 @@ def test_verify_rejects_a_token_minted_for_another_audience():
     token = github_token(audience="https://iam.googleapis.com/projects/1/locations/global")
 
     with pytest.raises(fc.FederatedCredentialError) as exc:
-        fc.verify_github_token(token)
+        verify_token_for_github(token)
 
     assert exc.value.reason == "audience_mismatch"
 
 
 def test_verify_accepts_an_audience_list_containing_ours():
-    claims = fc.verify_github_token(github_token(audience=["https://elsewhere", AUDIENCE]))
+    claims = verify_token_for_github(github_token(audience=["https://elsewhere", AUDIENCE]))
 
     assert AUDIENCE in claims["aud"]
 
@@ -245,14 +251,14 @@ def test_verify_rejects_a_token_from_another_issuer():
     token = github_token(issuer="https://token.actions.githubusercontent.example")
 
     with pytest.raises(fc.FederatedCredentialError) as exc:
-        fc.verify_github_token(token)
+        verify_token_for_github(token)
 
     assert exc.value.reason == "invalid_signature"
 
 
 def test_verify_subject_token_rejects_an_unknown_issuer():
     """Dispatch is by issuer; an unrecognised one never reaches a verifier."""
-    token = github_token(issuer="https://accounts.google.com")
+    token = github_token(issuer="https://token.actions.gitlab.example")
 
     with pytest.raises(fc.FederatedCredentialError) as exc:
         fc.verify_subject_token(token)
@@ -292,14 +298,14 @@ def test_verify_rejects_a_token_hmac_signed_with_the_public_key():
         fc.verify_subject_token(hand_rolled_token(header, payload, signature))
 
 
-def test_verify_rejects_a_token_with_no_repository_id():
+def test_verify_rejects_a_token_with_no_subject_claim():
     """Without the immutable id there is nothing safe to match on."""
     token = github_token(repository_id="")
 
     with pytest.raises(fc.FederatedCredentialError) as exc:
-        fc.verify_github_token(token)
+        verify_token_for_github(token)
 
-    assert exc.value.reason == "missing_repository_id"
+    assert exc.value.reason == "missing_subject"
 
 
 def test_verify_rejects_garbage():
@@ -320,7 +326,7 @@ def test_verify_honours_a_configured_audience(monkeypatch):
         ),
     )
 
-    claims = fc.verify_github_token(github_token(audience="https://upload.opteryx.app"))
+    claims = verify_token_for_github(github_token(audience="https://upload.opteryx.app"))
 
     assert claims["aud"] == "https://upload.opteryx.app"
 
@@ -332,8 +338,8 @@ def test_jwks_is_fetched_once_and_cached(monkeypatch):
     fetches = []
     monkeypatch.setattr(fc, "_fetch_jwks", lambda url: fetches.append(url) or GITHUB_JWKS)
 
-    fc.verify_github_token(github_token())
-    fc.verify_github_token(github_token())
+    verify_token_for_github(github_token())
+    verify_token_for_github(github_token())
 
     assert len(fetches) == 1
 
@@ -345,10 +351,10 @@ def test_jwks_is_refetched_when_github_rotates_to_an_unseen_kid(monkeypatch):
     monkeypatch.setattr(fc, "_fetch_jwks", lambda url: served[-1])
     monkeypatch.setattr(fc, "JWKS_REFRESH_MIN_INTERVAL_SECONDS", 0)
 
-    fc.verify_github_token(github_token())  # warms the cache with the old key
+    verify_token_for_github(github_token())  # warms the cache with the old key
 
     served.append(jwks_for(rotated_public, kid="github-key-2"))
-    claims = fc.verify_github_token(github_token(private_pem=rotated_private, kid="github-key-2"))
+    claims = verify_token_for_github(github_token(private_pem=rotated_private, kid="github-key-2"))
 
     assert claims["repository_id"] == REPOSITORY_ID
 
@@ -358,10 +364,10 @@ def test_jwks_refetch_for_an_unknown_kid_is_rate_limited(monkeypatch):
     fetches = []
     monkeypatch.setattr(fc, "_fetch_jwks", lambda url: fetches.append(url) or GITHUB_JWKS)
 
-    fc.verify_github_token(github_token())
+    verify_token_for_github(github_token())
     for _ in range(5):
         with pytest.raises(fc.FederatedCredentialError):
-            fc.verify_github_token(
+            verify_token_for_github(
                 github_token(kid="no-such-key", private_pem=IMPOSTOR_PRIVATE_PEM)
             )
 
@@ -382,8 +388,8 @@ def test_stale_keys_are_served_when_the_jwks_endpoint_is_down(monkeypatch):
     monkeypatch.setattr(fc, "_fetch_jwks", flaky)
     monkeypatch.setattr(fc, "JWKS_CACHE_TTL_SECONDS", 0)
 
-    fc.verify_github_token(github_token())
-    claims = fc.verify_github_token(github_token())
+    verify_token_for_github(github_token())
+    claims = verify_token_for_github(github_token())
 
     assert len(calls) > 1
     assert claims["repository_id"] == REPOSITORY_ID
@@ -396,7 +402,7 @@ def test_first_fetch_failure_is_fatal(monkeypatch):
     monkeypatch.setattr(fc, "_fetch_jwks", down)
 
     with pytest.raises(fc.FederatedCredentialError) as exc:
-        fc.verify_github_token(github_token())
+        verify_token_for_github(github_token())
 
     assert exc.value.reason == "jwks_unreachable"
 
@@ -415,17 +421,18 @@ async def test_register_stores_a_binding_with_no_secret(monkeypatch):
     monkeypatch.setattr(fc, "auth_token_ref", lambda db, client_id, cred_id: Ref())
     monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
 
-    cred_id, metadata = await fc.register_github_credential(
+    cred_id, metadata = await fc.register_credential(
         "scan-uploader",
+        fc.PROVIDER_GITHUB,
         REPOSITORY_ID,
-        repository=REPOSITORY,
-        job_workflow_ref=WORKFLOW_REF,
+        label=REPOSITORY,
+        constraints={"job_workflow_ref": WORKFLOW_REF},
         permissions=[["security.*", "writer"]],
     )
 
     assert cred_id
-    assert written["federation_key"] == f"github:repository_id:{REPOSITORY_ID}"
-    assert written["repository_id"] == REPOSITORY_ID
+    assert written["federation_key"] == f"github:{REPOSITORY_ID}"
+    assert written["subject"] == REPOSITORY_ID
     assert written["permissions"] == [["security.*", "writer"]]
     assert written["expires_at"] is None  # nothing to rotate, so nothing to expire
     # There is no secret in a credential-less credential, and no PAT path can
@@ -438,7 +445,7 @@ async def test_register_rejects_a_repository_name_in_place_of_an_id(monkeypatch)
     monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
 
     with pytest.raises(ValueError, match="numeric GitHub repository id"):
-        await fc.register_github_credential("scan-uploader", REPOSITORY)
+        await fc.register_credential("scan-uploader", fc.PROVIDER_GITHUB, REPOSITORY)
 
 
 @pytest.mark.asyncio
@@ -446,7 +453,9 @@ async def test_register_caps_the_binding_lifetime(monkeypatch):
     monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
 
     with pytest.raises(ValueError, match="cannot exceed"):
-        await fc.register_github_credential("scan-uploader", REPOSITORY_ID, expires_in_days=400)
+        await fc.register_credential(
+            "scan-uploader", fc.PROVIDER_GITHUB, REPOSITORY_ID, expires_in_days=400
+        )
 
 
 # Binding resolution -------------------------------------------------------
@@ -456,38 +465,38 @@ async def test_register_caps_the_binding_lifetime(monkeypatch):
 async def test_find_resolves_a_registered_repository(monkeypatch):
     db = use_bindings(monkeypatch, binding())
 
-    resolved = await fc.find_credential(fc.verify_github_token(github_token()))
+    resolved = await fc.find_credential(verify_token_for_github(github_token()))
 
     assert resolved is not None
     client_id, cred_id, _ = resolved
     assert (client_id, cred_id) == ("scan-uploader", "cred-1")
     # Matched on the immutable id, never the name.
-    assert db.group.filters == [("federation_key", "==", f"github:repository_id:{REPOSITORY_ID}")]
+    assert db.group.filters == [("federation_key", "==", f"github:{REPOSITORY_ID}")]
     assert db.collection_group_names == ["auth_tokens"]
 
 
 @pytest.mark.asyncio
 async def test_find_returns_none_for_an_unregistered_repository(monkeypatch):
-    use_bindings(monkeypatch, binding(repository_id="999999999"))
+    use_bindings(monkeypatch, binding(subject="999999999"))
 
-    assert await fc.find_credential(fc.verify_github_token(github_token())) is None
+    assert await fc.find_credential(verify_token_for_github(github_token())) is None
 
 
 @pytest.mark.asyncio
 async def test_find_ignores_a_binding_for_a_renamed_repositorys_old_name(monkeypatch):
     """Same name, different id: whoever claimed the freed name gets nothing."""
-    use_bindings(monkeypatch, binding(repository_id="111111111"))
+    use_bindings(monkeypatch, binding(subject="111111111"))
 
-    claims = fc.verify_github_token(github_token(repository_id="222222222"))
+    claims = verify_token_for_github(github_token(repository_id="222222222"))
 
     assert await fc.find_credential(claims) is None
 
 
 @pytest.mark.asyncio
 async def test_find_honours_a_workflow_pinned_binding(monkeypatch):
-    use_bindings(monkeypatch, binding(job_workflow_ref=WORKFLOW_REF))
+    use_bindings(monkeypatch, binding(constraints={"job_workflow_ref": WORKFLOW_REF}))
 
-    resolved = await fc.find_credential(fc.verify_github_token(github_token()))
+    resolved = await fc.find_credential(verify_token_for_github(github_token()))
 
     assert resolved is not None
 
@@ -495,9 +504,9 @@ async def test_find_honours_a_workflow_pinned_binding(monkeypatch):
 @pytest.mark.asyncio
 async def test_find_rejects_another_workflow_in_a_pinned_repository(monkeypatch):
     """The repo is registered, but only for one workflow file on one ref."""
-    use_bindings(monkeypatch, binding(job_workflow_ref=WORKFLOW_REF))
+    use_bindings(monkeypatch, binding(constraints={"job_workflow_ref": WORKFLOW_REF}))
 
-    claims = fc.verify_github_token(
+    claims = verify_token_for_github(
         github_token(
             job_workflow_ref=f"{REPOSITORY}/.github/workflows/attacker.yaml@refs/heads/feature"
         )
@@ -513,10 +522,14 @@ async def test_find_prefers_the_workflow_pinned_binding(monkeypatch):
     use_bindings(
         monkeypatch,
         binding(doc_id="wide", client_id="wide-client"),
-        binding(doc_id="pinned", client_id="pinned-client", job_workflow_ref=WORKFLOW_REF),
+        binding(
+            doc_id="pinned",
+            client_id="pinned-client",
+            constraints={"job_workflow_ref": WORKFLOW_REF},
+        ),
     )
 
-    client_id, cred_id, _ = await fc.find_credential(fc.verify_github_token(github_token()))
+    client_id, cred_id, _ = await fc.find_credential(verify_token_for_github(github_token()))
 
     assert (client_id, cred_id) == ("pinned-client", "pinned")
 
@@ -526,14 +539,14 @@ async def test_find_rejects_an_expired_binding(monkeypatch):
     yesterday = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
     use_bindings(monkeypatch, binding(expires_at=yesterday))
 
-    assert await fc.find_credential(fc.verify_github_token(github_token())) is None
+    assert await fc.find_credential(verify_token_for_github(github_token())) is None
 
 
 @pytest.mark.asyncio
 async def test_find_rejects_a_binding_pinned_to_another_audience(monkeypatch):
     use_bindings(monkeypatch, binding(audience="https://upload.opteryx.app"))
 
-    assert await fc.find_credential(fc.verify_github_token(github_token())) is None
+    assert await fc.find_credential(verify_token_for_github(github_token())) is None
 
 
 @pytest.mark.asyncio
@@ -541,7 +554,7 @@ async def test_find_stamps_last_used(monkeypatch):
     doc = binding()
     use_bindings(monkeypatch, doc)
 
-    await fc.find_credential(fc.verify_github_token(github_token()))
+    await fc.find_credential(verify_token_for_github(github_token()))
 
     assert isinstance(doc.updates.get("last_used_at"), datetime.datetime)
 
@@ -553,4 +566,218 @@ async def test_a_pat_cannot_be_presented_as_a_binding(monkeypatch):
     pat = FakeDoc("pat-1", "scan-uploader", {"type": "ci", "secret_hash": "argon2..."})
     use_bindings(monkeypatch, pat)
 
-    assert await fc.find_credential(fc.verify_github_token(github_token())) is None
+    assert await fc.find_credential(verify_token_for_github(github_token())) is None
+
+
+# Google -------------------------------------------------------------------
+#
+# A GCP service account, as presented by anything that can reach the metadata
+# server. The security question that is particular to this provider: a human's
+# Google ID token carries the same issuer and the same shape of `sub`, so the
+# tests below spend most of their attention on keeping people out.
+
+SERVICE_ACCOUNT_ID = "114835721098765432109"
+SERVICE_ACCOUNT_EMAIL = "scanner@my-project.iam.gserviceaccount.com"
+
+GOOGLE_PRIVATE_PEM, GOOGLE_PUBLIC_PEM = keys.generate_keypair()
+GOOGLE_KID = "google-key-1"
+GOOGLE_JWKS = jwks_for(GOOGLE_PUBLIC_PEM, kid=GOOGLE_KID)
+
+
+def google_token(
+    *,
+    private_pem: str = GOOGLE_PRIVATE_PEM,
+    kid: str = GOOGLE_KID,
+    issuer: str = "https://accounts.google.com",
+    audience=AUDIENCE,
+    subject: str = SERVICE_ACCOUNT_ID,
+    email=SERVICE_ACCOUNT_EMAIL,
+    issued_ago_seconds: int = 10,
+    lifetime_seconds: int = 3600,
+    **overrides,
+) -> str:
+    """Mint a token shaped like one GCP's metadata server issues."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    iat = int(now.timestamp()) - issued_ago_seconds
+    payload = {
+        "iss": issuer,
+        "aud": audience,
+        "azp": subject,
+        "sub": subject,
+        "iat": iat,
+        "exp": iat + lifetime_seconds,
+    }
+    if email is not None:
+        payload["email"] = email
+        payload["email_verified"] = True
+    payload.update(overrides)
+    return jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
+
+
+@pytest.fixture
+def google_environment(monkeypatch):
+    """Serve both providers' JWKS from memory, by URL."""
+    fc._reset_jwks_cache()
+    monkeypatch.setattr(fc, "get_config", lambda key, default=None: default)
+    monkeypatch.setattr(
+        fc,
+        "_fetch_jwks",
+        lambda url: GOOGLE_JWKS if "googleapis" in url else GITHUB_JWKS,
+    )
+    yield
+    fc._reset_jwks_cache()
+
+
+def verify_google(token, audiences=None):
+    return fc.verify_token(token, fc.GOOGLE, audiences)
+
+
+def test_google_verify_accepts_a_service_account_token(google_environment):
+    claims = verify_google(google_token())
+
+    assert claims["sub"] == SERVICE_ACCOUNT_ID
+    assert claims["email"] == SERVICE_ACCOUNT_EMAIL
+
+
+def test_google_verify_accepts_the_bare_issuer_spelling(google_environment):
+    """Google publishes both, and tokens carry either."""
+    assert verify_google(google_token(issuer="accounts.google.com"))["sub"] == SERVICE_ACCOUNT_ID
+
+
+def test_google_verify_rejects_a_human(google_environment):
+    """The one that matters. A person's Google ID token has the same issuer
+    and the same shape of `sub`; without this the only thing between "sign in
+    with Google" and "be a service account" is one audience config entry."""
+    token = google_token(email="justin@example.com")
+
+    with pytest.raises(fc.FederatedCredentialError) as exc:
+        verify_google(token)
+
+    assert exc.value.reason == "not_a_service_account"
+
+
+def test_google_verify_rejects_a_token_with_no_email(google_environment):
+    """Cannot be shown to be a service account, so it is not treated as one."""
+    with pytest.raises(fc.FederatedCredentialError) as exc:
+        verify_google(google_token(email=None))
+
+    assert exc.value.reason == "not_a_service_account"
+
+
+def test_google_verify_rejects_another_audience(google_environment):
+    with pytest.raises(fc.FederatedCredentialError) as exc:
+        verify_google(google_token(audience="https://storage.googleapis.com"))
+
+    assert exc.value.reason == "audience_mismatch"
+
+
+def test_google_verify_rejects_a_forged_signature(google_environment):
+    with pytest.raises(fc.FederatedCredentialError) as exc:
+        verify_google(google_token(private_pem=IMPOSTOR_PRIVATE_PEM))
+
+    assert exc.value.reason == "invalid_signature"
+
+
+def test_google_verify_rejects_an_expired_token(google_environment):
+    with pytest.raises(fc.FederatedCredentialError) as exc:
+        verify_google(google_token(issued_ago_seconds=7200, lifetime_seconds=3600))
+
+    assert exc.value.reason == "expired_token"
+
+
+def test_google_is_dispatched_by_issuer(google_environment):
+    """No provider argument: `verify_subject_token` reads `iss`."""
+    assert fc.verify_subject_token(google_token())["sub"] == SERVICE_ACCOUNT_ID
+
+
+def test_each_provider_gets_its_own_jwks(google_environment):
+    """Two issuers, two key sets, one cache - keyed by URL, so GitHub's keys
+    can never be used to verify a Google token."""
+    assert fc.verify_subject_token(google_token())["sub"] == SERVICE_ACCOUNT_ID
+    assert fc.verify_subject_token(github_token())["repository_id"] == REPOSITORY_ID
+
+    # A Google token signed with GitHub's key does not verify.
+    with pytest.raises(fc.FederatedCredentialError):
+        fc.verify_subject_token(google_token(private_pem=GITHUB_PRIVATE_PEM, kid=GITHUB_KID))
+
+
+def google_binding(**kwargs):
+    kwargs.setdefault("provider", fc.PROVIDER_GOOGLE)
+    kwargs.setdefault("subject", SERVICE_ACCOUNT_ID)
+    kwargs.setdefault("label", SERVICE_ACCOUNT_EMAIL)
+    return binding(**kwargs)
+
+
+@pytest.mark.asyncio
+async def test_google_find_resolves_a_registered_service_account(google_environment, monkeypatch):
+    db = use_bindings(monkeypatch, google_binding(client_id="loader"))
+
+    resolved = await fc.find_credential(fc.verify_subject_token(google_token()))
+
+    assert resolved is not None
+    assert resolved[0] == "loader"
+    assert db.group.filters == [("federation_key", "==", f"google:{SERVICE_ACCOUNT_ID}")]
+
+
+@pytest.mark.asyncio
+async def test_google_matches_the_unique_id_not_the_email(google_environment, monkeypatch):
+    """Delete a service account and recreate it with the same name and the
+    email comes back; the unique id does not."""
+    use_bindings(monkeypatch, google_binding(subject="999999999999999999999"))
+
+    claims = fc.verify_subject_token(google_token(subject=SERVICE_ACCOUNT_ID))
+
+    assert await fc.find_credential(claims) is None
+
+
+@pytest.mark.asyncio
+async def test_a_google_subject_cannot_match_a_github_binding(google_environment, monkeypatch):
+    """Both providers mint numeric ids, so the key is namespaced by provider -
+    otherwise a repository id and a service account id that happened to share
+    digits would be the same binding."""
+    shared = "123456789"
+    use_bindings(monkeypatch, binding(subject=shared, provider=fc.PROVIDER_GITHUB))
+
+    claims = fc.verify_subject_token(google_token(subject=shared))
+
+    assert await fc.find_credential(claims) is None
+
+
+@pytest.mark.asyncio
+async def test_google_binding_can_pin_the_email(google_environment, monkeypatch):
+    use_bindings(
+        monkeypatch, google_binding(constraints={"email": "someone-else@x.iam.gserviceaccount.com"})
+    )
+
+    assert await fc.find_credential(fc.verify_subject_token(google_token())) is None
+
+
+@pytest.mark.asyncio
+async def test_registering_pins_a_provider_does_not_issue(monkeypatch):
+    """A pin on a claim that never arrives looks exactly like a binding that
+    silently does not work, so it is refused at registration."""
+    monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
+
+    with pytest.raises(ValueError, match="cannot pin"):
+        await fc.register_credential(
+            "loader",
+            fc.PROVIDER_GOOGLE,
+            SERVICE_ACCOUNT_ID,
+            constraints={"job_workflow_ref": "nope"},
+        )
+
+
+@pytest.mark.asyncio
+async def test_registering_rejects_an_unknown_provider(monkeypatch):
+    monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
+
+    with pytest.raises(ValueError, match="unknown provider"):
+        await fc.register_credential("loader", "gitlab", "123")
+
+
+@pytest.mark.asyncio
+async def test_registering_rejects_an_email_in_place_of_an_id(monkeypatch):
+    monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
+
+    with pytest.raises(ValueError, match="numeric unique id"):
+        await fc.register_credential("loader", fc.PROVIDER_GOOGLE, SERVICE_ACCOUNT_EMAIL)
