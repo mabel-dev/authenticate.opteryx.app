@@ -1054,7 +1054,7 @@ clients/{client_id}/
     - provider: string ("github" | "google")
     - federation_key: string ("{provider}:{subject}") - the indexed lookup
       key; one packed field so the collection-group query is a single equality
-      filter, served by Firestore's automatic index. The provider is in the
+      filter needing only a single-field index. The provider is in the
       key because both providers mint numeric ids, and a repository id must
       never match a service account that happens to share the digits
     - subject: string (the provider's immutable id - what is matched)
@@ -1072,6 +1072,46 @@ Bindings sit in the same collection as PATs and carry no `secret_hash`, so
 every PAT verification path skips them: a binding can never be presented as a
 PAT, and the federated lookup (which filters on `federation_key`) can never
 reach a PAT.
+
+> **A COLLECTION_GROUP index on `auth_tokens.federation_key` is required.**
+> Firestore's automatic single-field indexes are collection-scoped, and the
+> lookup queries the collection *group*. Without it every federated exchange
+> fails with `FailedPrecondition` — a 500, not a 401 — and the auth service
+> logs `the COLLECTION_GROUP index on auth_tokens.federation_key is missing`.
+> Index config is not checked into any repo in this fleet, so each environment
+> needs it created once:
+>
+> **`gcloud` cannot create it.** Both of its index commands refuse, for
+> different reasons, and the errors do not say what to use instead:
+>
+> - `firestore indexes fields update --index=` accepts only `array-config`
+>   and `order`. There is no key for query scope, so it can only ever produce
+>   a COLLECTION-scoped index.
+> - `firestore indexes composite create --query-scope=collection-group` does
+>   understand the scope, but rejects a single-field index outright:
+>   *"this index is not necessary, configure using single field index
+>   controls"*.
+>
+> Use the console link in the `FailedPrecondition` error — Firestore generates
+> a `create_exemption` URL for the exact query that failed — or PATCH the
+> field through the Admin API:
+>
+> ```
+> curl -X PATCH -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+>   -H "Content-Type: application/json" \
+>   "https://firestore.googleapis.com/v1/projects/<project>/databases/(default)/collectionGroups/auth_tokens/fields/federation_key?updateMask=indexConfig" \
+>   -d '{"indexConfig":{"indexes":[
+>     {"fields":[{"fieldPath":"federation_key","order":"ASCENDING"}],"queryScope":"COLLECTION"},
+>     {"fields":[{"fieldPath":"federation_key","order":"DESCENDING"}],"queryScope":"COLLECTION"},
+>     {"fields":[{"arrayConfig":"CONTAINS","fieldPath":"federation_key"}],"queryScope":"COLLECTION"},
+>     {"fields":[{"fieldPath":"federation_key","order":"ASCENDING"}],"queryScope":"COLLECTION_GROUP"}
+>   ]}}'
+> ```
+>
+> The three COLLECTION entries are the defaults the field already inherits;
+> writing an exemption replaces the whole list, so dropping them would remove
+> indexes rather than add one. That shape is copied from `identities.email`,
+> which already carries a COLLECTION_GROUP index in the live project.
 
 **Service Accounts:**
 ```

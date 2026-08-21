@@ -384,12 +384,26 @@ def verify_subject_token(token: str) -> dict:
 def federation_key(provider: str, subject: str) -> str:
     """The indexed lookup key for a binding.
 
-    One packed field rather than `provider == x AND subject == y`: a single
-    equality filter is served by Firestore's automatic collection-group index,
-    so registering a workload needs no index deployment. The provider is in
-    the key because subjects are only unique within one - two providers could
-    both mint numeric ids, and a GitHub repository id must never match a
-    Google service account that happens to share the digits.
+    One packed field rather than `provider == x AND subject == y`, so the
+    lookup is a single equality filter needing only a single-field index
+    rather than a composite one. The provider is in the key because subjects
+    are only unique within one - two providers could both mint numeric ids,
+    and a GitHub repository id must never match a Google service account that
+    happens to share the digits.
+
+    **That index still has to exist.** Firestore creates single-field indexes
+    automatically, but they are COLLECTION-scoped, while `find_credential`
+    queries the `auth_tokens` collection *group* - which needs a
+    COLLECTION_GROUP-scoped index on this field, created by hand. Without it
+    every federated exchange fails with FailedPrecondition rather than a 401.
+    An earlier version of this comment claimed the automatic index covered it;
+    it does not, and production 500d on the first real exchange until the
+    index was added.
+
+    Firestore index config is not checked into any repo in this fleet, so a
+    new environment needs one created before this grant works at all - the
+    same footnote control.opteryx's `find_existing_membership` carries about
+    its own collection-group query, for the same reason.
     """
     return f"{provider}:{subject}"
 
@@ -515,6 +529,7 @@ async def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
     if not subject:
         return None
 
+    from google.api_core.exceptions import FailedPrecondition
     from google.cloud.firestore import FieldFilter
 
     db = _get_firestore_client()
@@ -523,10 +538,23 @@ async def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
     )
 
     candidates = []
-    for doc in query.stream():
-        data = doc.to_dict() or {}
-        if _binding_matches(data, claims, provider):
-            candidates.append((doc, data))
+    try:
+        for doc in query.stream():
+            data = doc.to_dict() or {}
+            if _binding_matches(data, claims, provider):
+                candidates.append((doc, data))
+    except FailedPrecondition:
+        # Deliberately not converted to a 401. This is a missing index, not a
+        # caller who failed to authenticate, and dressing it up as an auth
+        # failure sends whoever debugs it looking at the token. Logged as its
+        # own line so the cause is readable rather than being the last frame
+        # of a traceback - see `federation_key` for the index it wants.
+        logger.error(
+            f"find_credential: the COLLECTION_GROUP index on {AUTH_TOKENS}."
+            "federation_key is missing - no federated authentication can "
+            "succeed until it is created"
+        )
+        raise
 
     if not candidates:
         return None
