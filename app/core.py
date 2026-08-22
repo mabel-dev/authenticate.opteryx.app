@@ -171,6 +171,66 @@ def _lookup_billing_membership(identity: str) -> Optional[dict]:
     return data
 
 
+def _invalidate_client_record(client_id: str) -> None:
+    """Drop `client_id` from the client-record cache.
+
+    `_get_client_record` caches for a TTL, which is fine while records only
+    ever change out of band. Service accounts now have fields a user edits and
+    immediately expects to see - a contact, a description - and a read-through
+    of a stale cache would show the edit failing for as long as the TTL lasts.
+    Writers call this; nothing else needs to know the cache exists.
+    """
+    _CLIENT_CACHE.pop(client_id, None)
+
+
+def _lookup_membership_in_account(identity: str, account_id: str) -> Optional[dict]:
+    """`identity`'s active membership, but only if it is in `account_id`.
+
+    A user belongs to at most one billing account, so this is
+    `_lookup_billing_membership` plus an assertion about which one - the check
+    behind "the contact has to be someone on this account". Returns None both
+    for a non-member and for a member of some other account; the caller wants
+    the same refusal either way, and distinguishing them would leak which
+    identities belong to accounts the caller cannot see.
+    """
+    membership = _lookup_billing_membership(identity)
+    if not membership or membership.get("_account_id") != account_id:
+        return None
+    return membership
+
+
+def _list_billing_admins(account_id: str) -> list[str]:
+    """Every active billing_admin on `account_id`.
+
+    The fallback for a service account whose contact is no longer a member.
+    Removal is supposed to be blocked while someone is still a contact (see
+    control.opteryx's remove_member), but that block is a check, not an
+    invariant - it can be bypassed by a direct write, a race, or a record that
+    predates it. So the read path never trusts it: no valid contact means the
+    account's admins are the contact, which is always answerable.
+    """
+    try:
+        db = _get_firestore_client()
+        query = (
+            db.collection("billing_accounts")
+            .document(account_id)
+            .collection(MEMBERS_COLLECTION_GROUP)
+            .where("role", "==", "billing_admin")
+            .where("status", "==", "active")
+        )
+        docs = list(query.stream())
+    except Exception as exc:
+        logger.warning(f"_list_billing_admins: query failed - account_id={account_id}, error={exc}")
+        return []
+
+    admins = []
+    for doc in docs:
+        identity = (doc.to_dict() or {}).get("identity") or doc.id
+        if identity:
+            admins.append(identity)
+    return sorted(admins)
+
+
 def _get_client_record(client_id: str) -> Optional[dict]:
     now = time.time()
     entry = _CLIENT_CACHE.get(client_id)
@@ -485,6 +545,9 @@ __all__ = [
     "_get_firestore_client",
     "_get_firestore_catalogs_client",
     "_lookup_billing_membership",
+    "_lookup_membership_in_account",
+    "_list_billing_admins",
+    "_invalidate_client_record",
     "_billing_identity_for",
     "_detect_project",
     "get_authenticated_subject",

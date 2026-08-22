@@ -3,15 +3,28 @@
 A service account is a client record like any other - it appears in the same
 `clients/{client_id}` collection as a human account, its `client_id` is the
 principal string that policies are written against, and it authenticates with
-the same PATs and federated bindings. What makes it a service account is two
-fields: `type: "service_account"`, and an `owner` naming the human who may
-manage it.
+the same PATs and federated bindings. What makes it a service account is
+`type: "service_account"` plus an `account_id` naming the billing account it
+belongs to.
 
-Ownership is the whole point. Before this, the only thing a caller could
-manage was itself (`sub == client_id`), so machine principals had to be
-provisioned by an admin with a CLI script. An owner field is what lets a user
-create one, grant it access, attach credentials to it, and delete it, without
-an admin in the loop.
+The billing account is the owner, not a person. A service account exists to
+outlive the humans who come and go around it - a nightly loader should not
+stop being manageable because the engineer who created it changed teams - so
+the account it is billed to is the thing that owns it, and three separate
+fields carry what used to be crammed into `owner`:
+
+  - `account_id`  - the billing account. Determines who can SEE it.
+  - `created_by`  - who made it. An audit fact, and one of the two identities
+                    allowed to manage it. Confers nothing else.
+  - `contact`     - who to ask about it. Confers no authority at all; any
+                    member of the account can reassign it, and it exists so
+                    that a machine identity is never anonymous.
+
+Those are three different questions and they used to have one answer. Keeping
+them apart is what stops billing membership from becoming data access: seeing
+a service account tells you it exists, managing it means minting credentials
+that inherit its grants, and only `created_by` or a `billing_admin` may do
+that.
 
 Names are flat and first-come: a service account shares one namespace with
 every human account, so `scanbot` is taken the moment anyone takes it. That
@@ -19,11 +32,18 @@ keeps the principal a single opaque string - policy.opteryx, the `policies`
 claim and every downstream check treat `scanbot` exactly as they treat
 `justin`, and none of them need to learn what a service account is.
 
-Service accounts require a billing account. The owner must be an active
+Service accounts require a billing account. The creator must be an active
 member of one, and the service account is attached to that account as a
 member of its own - control.opteryx owns that record, and how many of them a
 plan may hold is what makes service accounts a paid feature. There is no
 unbilled machine principal.
+
+`account_id` is persisted on the record rather than re-derived from the
+creator's membership every time it is needed. The old code re-derived it, and
+that is precisely what broke once a creator left: the seat release in
+`delete_service_account` looked up a membership that no longer existed, found
+None, and silently skipped the release - leaking a seat against the plan
+limit permanently, with nothing on any screen to show for it.
 """
 
 from __future__ import annotations
@@ -36,7 +56,10 @@ from google.api_core.exceptions import AlreadyExists
 
 from app.config_client import get_config
 from app.core import _get_firestore_client
+from app.core import _invalidate_client_record
+from app.core import _list_billing_admins
 from app.core import _lookup_billing_membership
+from app.core import _lookup_membership_in_account
 from app.firestore_paths import auth_tokens_ref
 from app.firestore_paths import client_ref
 from app.firestore_paths import clients_ref
@@ -80,6 +103,103 @@ def _now() -> datetime.datetime:
 def is_service_account(record: Optional[dict]) -> bool:
     """Whether a client record is a service account."""
     return bool(record) and record.get("type") == SERVICE_ACCOUNT_TYPE
+
+
+# Field accessors --------------------------------------------------------
+#
+# Every one of these reads the new field and falls back to `owner`, the single
+# field all three used to be. That fallback is what lets the backfill run
+# behind the deploy instead of in lockstep with it: a record written last
+# month and a record written this morning both answer correctly, and the day
+# the backfill finishes nothing changes except that the fallbacks stop firing.
+
+
+def record_created_by(record: Optional[dict]) -> Optional[str]:
+    """Who created this service account."""
+    if not record:
+        return None
+    return record.get("created_by") or record.get("owner")
+
+
+def record_account_id(record: Optional[dict]) -> Optional[str]:
+    """The billing account on the record, or None if it predates the field.
+
+    Deliberately does NOT fall back to deriving one - see `resolve_account_id`,
+    which does, and which callers should prefer unless they specifically need
+    to know whether this record has been backfilled.
+    """
+    if not record:
+        return None
+    account_id = record.get("account_id")
+    return account_id if isinstance(account_id, str) and account_id else None
+
+
+def record_contact(record: Optional[dict]) -> Optional[str]:
+    """The human responsible for this service account.
+
+    Falls back to the creator: before contacts existed there was exactly one
+    person attached to a service account, and that person is the best
+    available answer to "who do I ask about this". Note this is the raw field
+    - it may name someone no longer on the account. `effective_contact` is the
+    one that has an answer for that case.
+    """
+    if not record:
+        return None
+    contact = record.get("contact")
+    if isinstance(contact, str) and contact:
+        return contact
+    return record_created_by(record)
+
+
+def resolve_account_id(record: Optional[dict]) -> Optional[str]:
+    """The billing account this service account belongs to, backfilled or not.
+
+    The fallback re-derives from the creator's membership, which is the old
+    broken behaviour - kept only because for an un-backfilled record it is the
+    only source there is, and a wrong-for-departed-creators answer beats no
+    answer while the backfill is still in flight.
+    """
+    account_id = record_account_id(record)
+    if account_id:
+        return account_id
+
+    created_by = record_created_by(record)
+    if not created_by:
+        return None
+
+    membership = _lookup_billing_membership(created_by)
+    return membership.get("_account_id") if membership else None
+
+
+def effective_contact(record: Optional[dict]) -> dict:
+    """Who to actually ask about this service account.
+
+    Returns `{"contact", "stale", "fallback"}`:
+
+      - `contact` is the named contact when they are still an active member of
+        the account, otherwise None.
+      - `stale` is True when a contact IS named but is no longer a member -
+        the case control.opteryx's removal block is supposed to prevent. It is
+        surfaced rather than hidden because "the person responsible for this
+        bot has left" is exactly the finding the report exists to produce.
+      - `fallback` is the account's billing_admins, populated only when there
+        is no valid contact. Never empty in practice: an account without an
+        active billing_admin cannot be created.
+
+    A block that can be bypassed is not an invariant, so this never assumes it
+    held.
+    """
+    named = record_contact(record)
+    account_id = resolve_account_id(record)
+
+    if named and account_id and _lookup_membership_in_account(named, account_id):
+        return {"contact": named, "stale": False, "fallback": []}
+
+    return {
+        "contact": None,
+        "stale": bool(named),
+        "fallback": _list_billing_admins(account_id) if account_id else [],
+    }
 
 
 def _billing_url() -> str:
@@ -209,7 +329,19 @@ async def create_service_account(
 
     record = {
         "type": SERVICE_ACCOUNT_TYPE,
+        # Both names, for as long as the backfill is in flight: `created_by` is
+        # what this service reads, `owner` is what a rolled-back deploy would
+        # still be reading. Dropping `owner` is a later, separate change - after
+        # the backfill has run and stayed run.
+        "created_by": owner,
         "owner": owner,
+        # Persisted, not re-derived. See the module docstring for what
+        # re-deriving cost.
+        "account_id": account_id,
+        # Starts as the creator because that is the only person known here.
+        # It is an ordinary field from this point on - any member of the
+        # account can reassign it, because it confers no authority.
+        "contact": owner,
         "description": description,
         "status": "active",
         "created_at": _now(),
@@ -237,37 +369,134 @@ async def create_service_account(
     return {"client_id": client_id, **record}
 
 
-def list_service_accounts_sync(db, owner: str) -> list[dict]:
-    """Every service account owned by `owner`.
+def _summarize(doc_id: str, data: dict) -> dict:
+    """The list-shaped view of one service account record."""
+    return {
+        "client_id": doc_id,
+        "account_id": record_account_id(data),
+        "created_by": record_created_by(data),
+        "contact": record_contact(data),
+        "description": data.get("description"),
+        "status": data.get("status", "active"),
+        "created_at": data.get("created_at"),
+    }
 
-    Synchronous, because `create_service_account` needs it for the limit check
-    and there is nothing to await in a Firestore query here.
+
+def list_service_accounts_sync(db, account_id: str, created_by: Optional[str] = None) -> list[dict]:
+    """Every service account belonging to `account_id`.
+
+    Two queries, unioned, for as long as un-backfilled records exist:
+
+      1. `account_id ==` - the real one, and the whole point of the change.
+      2. `owner ==` for `created_by`, if given - records written before
+         `account_id` existed match nothing in (1) and would vanish from their
+         own creator's list the day this deploys. A feature silently
+         disappearing is a worse failure than a list that is briefly narrower
+         than intended, and this is the cheap way to have neither.
+
+    Query (2) becomes a strict subset of (1) once the backfill has run, at
+    which point it and the `created_by` argument can go.
+
+    Synchronous because there is nothing to await in a Firestore query here.
     """
     from google.cloud.firestore import FieldFilter
 
-    query = clients_ref(db).where(filter=FieldFilter("owner", "==", owner))
+    found: dict[str, dict] = {}
 
-    accounts = []
-    for doc in query.stream():
-        data = doc.to_dict() or {}
-        if data.get("type") != SERVICE_ACCOUNT_TYPE:
-            continue
-        accounts.append(
-            {
-                "client_id": doc.id,
-                "owner": data.get("owner"),
-                "description": data.get("description"),
-                "status": data.get("status", "active"),
-                "created_at": data.get("created_at"),
-            }
-        )
+    queries = [clients_ref(db).where(filter=FieldFilter("account_id", "==", account_id))]
+    if created_by:
+        queries.append(clients_ref(db).where(filter=FieldFilter("owner", "==", created_by)))
 
-    return accounts
+    for query in queries:
+        for doc in query.stream():
+            data = doc.to_dict() or {}
+            if data.get("type") != SERVICE_ACCOUNT_TYPE:
+                continue
+            # An un-backfilled record reached through query (2) still has to
+            # belong to this account - the creator could have moved. Records
+            # with no derivable account at all are dropped rather than shown:
+            # an unscoped row in a scoped list is the one result nobody can
+            # reason about.
+            if record_account_id(data) is None and resolve_account_id(data) != account_id:
+                continue
+            found[doc.id] = _summarize(doc.id, data)
+
+    return sorted(found.values(), key=lambda row: row["client_id"])
 
 
-async def list_service_accounts(owner: str) -> list[dict]:
-    """Every service account owned by `owner`."""
-    return list_service_accounts_sync(_get_firestore_client(), owner)
+async def list_service_accounts(account_id: str, created_by: Optional[str] = None) -> list[dict]:
+    """Every service account belonging to `account_id`."""
+    return list_service_accounts_sync(_get_firestore_client(), account_id, created_by)
+
+
+_UNSET = object()
+
+
+def update_service_account(
+    client_id: str,
+    description=_UNSET,
+    contact=_UNSET,
+) -> dict:
+    """Update the description and/or contact of a service account.
+
+    Both fields are descriptive - neither grants anything, and neither changes
+    what can authenticate. That is why this is open to any member of the
+    account rather than to managers only: keeping a bot's contact current is
+    maintenance, and requiring an admin for it is how contacts go stale.
+
+    `contact` must name an active member of the SAME billing account. A
+    contact outside it would be unreachable through any screen the account's
+    members can see, which is the one property a contact has to have.
+
+    `_UNSET` rather than None for "not provided", because None is a legal
+    value for `description` - clearing it has to be expressible.
+    """
+    db = _get_firestore_client()
+    doc_ref = client_ref(db, client_id)
+    doc = doc_ref.get()
+
+    if not doc.exists or not is_service_account(doc.to_dict()):
+        raise ServiceAccountError("not_found", "service account not found")
+
+    data = doc.to_dict() or {}
+    updates: dict = {}
+
+    if description is not _UNSET:
+        updates["description"] = description or None
+
+    if contact is not _UNSET:
+        new_contact = (contact or "").strip()
+        if not new_contact:
+            raise ServiceAccountError("invalid_contact", "a contact is required")
+
+        account_id = resolve_account_id(data)
+        if not account_id:
+            raise ServiceAccountError(
+                "billing_required",
+                "this service account is not attached to a billing account",
+            )
+
+        if not _lookup_membership_in_account(new_contact, account_id):
+            raise ServiceAccountError(
+                "invalid_contact",
+                f"'{new_contact}' is not a member of this billing account",
+            )
+
+        updates["contact"] = new_contact
+
+    if not updates:
+        return _summarize(client_id, data)
+
+    updates["updated_at"] = _now()
+    doc_ref.update(updates)
+    # The record is cached with a TTL, and an edit the user cannot see is
+    # indistinguishable from one that failed.
+    _invalidate_client_record(client_id)
+
+    logger.info(f"update_service_account: {client_id} updated {sorted(updates)}")
+
+    data.update(updates)
+    return _summarize(client_id, data)
 
 
 async def get_service_account(client_id: str) -> Optional[dict]:
@@ -303,18 +532,29 @@ async def delete_service_account(client_id: str, authorization: Optional[str] = 
     if not doc.exists or not is_service_account(doc.to_dict()):
         return False
 
-    owner = (doc.to_dict() or {}).get("owner")
+    # Read from the record, not from whoever created it. This lookup used to
+    # go through `_lookup_billing_membership(owner)`, which returned None once
+    # the creator left the account - so the seat was never released and the
+    # account burned a slot against its plan limit permanently, silently.
+    # `resolve_account_id` still falls back to that path for un-backfilled
+    # records, which is the best available answer, not a good one.
+    account_id = resolve_account_id(doc.to_dict())
 
     for cred in auth_tokens_ref(db, client_id).stream():
         cred.reference.delete()
 
     doc_ref.delete()
+    _invalidate_client_record(client_id)
     logger.info(f"delete_service_account: deleted {client_id}")
 
-    if authorization and owner:
-        membership = _lookup_billing_membership(owner)
-        account_id = membership.get("_account_id") if membership else None
-        if account_id:
-            release_billing_seat(account_id, client_id, authorization)
+    if authorization and account_id:
+        release_billing_seat(account_id, client_id, authorization)
+    elif not account_id:
+        # Worth a warning rather than silence: this is the leak, and it is now
+        # the only path that can still reach it.
+        logger.warning(
+            f"delete_service_account: {client_id} had no resolvable billing account; "
+            "its seat was not released"
+        )
 
     return True

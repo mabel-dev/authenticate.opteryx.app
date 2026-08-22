@@ -15,7 +15,10 @@ from app import federated_credentials
 from app.core import _get_client_record
 from app.core import _require_admin
 from app.core import get_authenticated_subject
+from app.core import _lookup_membership_in_account
 from app.service_accounts import is_service_account
+from app.service_accounts import record_created_by
+from app.service_accounts import resolve_account_id
 
 logger = get_logger()
 
@@ -27,12 +30,23 @@ def _authorize_client_access(
     authorization: Optional[str],
     x_admin_token: Optional[str],
 ) -> None:
-    """Allow the client itself, a service account's owner, or an admin.
+    """Allow the client itself, a service account's manager, or an admin.
 
-    The owner case is what makes self-service work: a user creates a service
-    account, then attaches PATs and federated bindings to it through these
-    same endpoints. Without it the only client anyone could manage would be
-    themselves, and every machine principal would need an admin.
+    "Manager" is the creator or a `billing_admin` of the billing account the
+    service account belongs to - NOT every member of that account. Service
+    accounts are visible account-wide, but minting a credential for one is
+    acquiring whatever that principal can reach in policy.opteryx, and
+    `member` is the default role for anyone who accepts an invite. Widening
+    this to match visibility would quietly make "invited to the billing
+    account" equivalent to "holds every grant on it".
+
+    The billing_admin arm is what lets a service account outlive its creator:
+    once they are offboarded, an admin can still rotate its credentials
+    instead of the thing becoming permanently frozen.
+
+    The creator case is what makes self-service work at all: without it the
+    only client anyone could manage would be themselves, and every machine
+    principal would need an admin.
     """
     if x_admin_token:
         _require_admin(x_admin_token)
@@ -42,18 +56,33 @@ def _authorize_client_access(
     if subject == client_id:
         return
 
-    # Fail closed, not loudly. This lookup only ever *widens* access, so a
+    # Fail closed, not loudly. These lookups only ever *widen* access, so a
     # Firestore blip must land the caller back on the plain 403 they would
     # have got before ownership existed - not a 500 that reads as an outage
     # on what is really a permission denial.
     try:
         record = _get_client_record(client_id)
     except Exception as exc:
-        logger.warning(f"_authorize_client_access: owner lookup failed for {client_id}: {exc}")
+        logger.warning(f"_authorize_client_access: record lookup failed for {client_id}: {exc}")
         record = None
 
-    if is_service_account(record) and record.get("owner") == subject:
-        return
+    if is_service_account(record):
+        if record_created_by(record) == subject:
+            return
+
+        try:
+            account_id = resolve_account_id(record)
+            membership = (
+                _lookup_membership_in_account(subject, account_id) if account_id else None
+            )
+        except Exception as exc:
+            logger.warning(
+                f"_authorize_client_access: membership lookup failed for {client_id}: {exc}"
+            )
+            membership = None
+
+        if membership and membership.get("role") == "billing_admin":
+            return
 
     raise HTTPException(
         status_code=403, detail="not permitted to manage credentials for this client"

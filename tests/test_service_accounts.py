@@ -1,11 +1,13 @@
 """
-Tests for service accounts: user-owned machine principals.
+Tests for service accounts: machine principals owned by a billing account.
 
-Two things are load-bearing and get most of the attention here. Ownership,
-because it is what replaced "an admin does it" and so is the only thing
-standing between a user and someone else's principal. And the billing gate,
-because a service account that bills nobody is the free-tier hole the feature
-was designed to not have.
+Three things are load-bearing here. The billing gate, because a service
+account that bills nobody is the free-tier hole the feature was designed to
+not have. The persisted `account_id`, because re-deriving it from the
+creator's membership is what silently leaked a billing seat every time a
+creator was offboarded. And the contact, because it is the one field that
+deliberately confers nothing - if it ever starts granting something, the
+separation between "who do I ask" and "who may mint credentials" is gone.
 """
 
 import pytest
@@ -17,7 +19,8 @@ pytest.importorskip("argon2")
 from app import service_accounts as sa  # noqa: E402
 
 OWNER = "justin"
-MEMBERSHIP = {"_account_id": "acct-1", "role": "billing_admin", "eligible_at": 123}
+ACCOUNT = "acct-1"
+MEMBERSHIP = {"_account_id": ACCOUNT, "role": "billing_admin", "eligible_at": 123}
 
 
 class FakeDoc:
@@ -48,6 +51,9 @@ class FakeDoc:
 
             raise AlreadyExists(self.id)
         self.set(data)
+
+    def update(self, data):
+        self._data.update(data)
 
     def delete(self):
         self._exists = False
@@ -132,10 +138,36 @@ def billing(monkeypatch):
 
 
 @pytest.fixture
-def db(monkeypatch, billing):
+def members():
+    """Who is on which billing account. Mutable, so a test can offboard someone."""
+    return {OWNER: dict(MEMBERSHIP, identity=OWNER)}
+
+
+@pytest.fixture
+def db(monkeypatch, billing, members):
     store = FakeFirestore()
     monkeypatch.setattr(sa, "_get_firestore_client", lambda: store)
-    monkeypatch.setattr(sa, "_lookup_billing_membership", lambda identity: MEMBERSHIP)
+    monkeypatch.setattr(sa, "_lookup_billing_membership", lambda identity: members.get(identity))
+    # Bound at import in `sa`, so patching core would not reach it - and an
+    # unpatched one falls through to a real Firestore client.
+    monkeypatch.setattr(
+        sa,
+        "_lookup_membership_in_account",
+        lambda identity, account_id: (
+            members.get(identity)
+            if (members.get(identity) or {}).get("_account_id") == account_id
+            else None
+        ),
+    )
+    monkeypatch.setattr(
+        sa,
+        "_list_billing_admins",
+        lambda account_id: sorted(
+            identity
+            for identity, member in members.items()
+            if member.get("_account_id") == account_id and member.get("role") == "billing_admin"
+        ),
+    )
     return store
 
 
@@ -245,7 +277,9 @@ async def test_an_unreachable_billing_service_refuses_rather_than_fails_open(db,
 
 
 @pytest.mark.asyncio
-async def test_create_rejects_a_name_already_taken(db, billing):
+async def test_create_rejects_a_name_already_taken(db, billing, members):
+    """Names are flat and first-come, across billing accounts as well as within one."""
+    members["someone-else"] = dict(MEMBERSHIP, identity="someone-else")
     await create()
 
     with pytest.raises(sa.ServiceAccountError) as exc:
@@ -293,20 +327,117 @@ async def test_create_does_not_overwrite_the_record_it_collides_with(db, billing
 
 
 @pytest.mark.asyncio
-async def test_list_returns_only_your_own(db):
+async def test_list_returns_the_whole_billing_account(db, members):
+    """Both accounts, though only one of them was created by the caller."""
+    members["alice"] = dict(MEMBERSHIP, identity="alice", role="member")
     await create(client_id="mine")
     await create(owner="alice", client_id="hers")
 
-    assert [account["client_id"] for account in await sa.list_service_accounts(OWNER)] == ["mine"]
+    listed = await sa.list_service_accounts(ACCOUNT, OWNER)
+
+    assert [account["client_id"] for account in listed] == ["hers", "mine"]
+
+
+@pytest.mark.asyncio
+async def test_list_excludes_other_billing_accounts(db, members):
+    members["bob"] = {"_account_id": "acct-2", "role": "member", "identity": "bob"}
+    await create(client_id="mine")
+    await create(owner="bob", client_id="theirs")
+
+    listed = await sa.list_service_accounts(ACCOUNT, OWNER)
+
+    assert [account["client_id"] for account in listed] == ["mine"]
 
 
 @pytest.mark.asyncio
 async def test_list_ignores_non_service_accounts(db):
     """A human account that happens to carry an `owner` field is not one."""
-    seed(db, "odd-one", owner=OWNER, status="active")
+    seed(db, "odd-one", owner=OWNER, account_id=ACCOUNT, status="active")
     await create(client_id="mine")
 
-    assert [account["client_id"] for account in await sa.list_service_accounts(OWNER)] == ["mine"]
+    listed = await sa.list_service_accounts(ACCOUNT, OWNER)
+
+    assert [account["client_id"] for account in listed] == ["mine"]
+
+
+@pytest.mark.asyncio
+async def test_list_still_finds_un_backfilled_records(db):
+    """A record written before `account_id` existed must not vanish.
+
+    It matches neither `account_id ==` query, so without the creator-scoped
+    second query it would drop out of its own creator's list the day this
+    deploys - a feature silently disappearing, which is worse than a list that
+    is briefly narrower than intended.
+    """
+    seed(db, "legacy", type="service_account", owner=OWNER, status="active")
+
+    listed = await sa.list_service_accounts(ACCOUNT, OWNER)
+
+    assert [account["client_id"] for account in listed] == ["legacy"]
+
+
+@pytest.mark.asyncio
+async def test_an_un_backfilled_record_whose_creator_moved_is_excluded(db, members):
+    """Derived scope still has to agree with the account being listed."""
+    seed(db, "legacy", type="service_account", owner="bob", status="active")
+    members["bob"] = {"_account_id": "acct-2", "role": "member", "identity": "bob"}
+
+    assert await sa.list_service_accounts(ACCOUNT, OWNER) == []
+
+
+# Contact ------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_creator_is_the_initial_contact(db):
+    record = await create(client_id="scanbot")
+
+    assert record["contact"] == OWNER
+    assert record["created_by"] == OWNER
+    assert record["account_id"] == ACCOUNT
+
+
+@pytest.mark.asyncio
+async def test_contact_can_be_reassigned_to_another_member(db, members):
+    members["alice"] = dict(MEMBERSHIP, identity="alice", role="member")
+    await create(client_id="scanbot")
+
+    updated = sa.update_service_account("scanbot", contact="alice")
+
+    assert updated["contact"] == "alice"
+    # Reassigning who to ask must not reassign who may manage it.
+    assert updated["created_by"] == OWNER
+
+
+@pytest.mark.asyncio
+async def test_contact_outside_the_billing_account_is_refused(db, members):
+    members["bob"] = {"_account_id": "acct-2", "role": "member", "identity": "bob"}
+    await create(client_id="scanbot")
+
+    with pytest.raises(sa.ServiceAccountError) as excinfo:
+        sa.update_service_account("scanbot", contact="bob")
+
+    assert excinfo.value.reason == "invalid_contact"
+
+
+@pytest.mark.asyncio
+async def test_description_can_be_cleared(db):
+    await create(client_id="scanbot", description="scan uploads")
+
+    assert sa.update_service_account("scanbot", description=None)["description"] is None
+
+
+@pytest.mark.asyncio
+async def test_a_departed_contact_reads_as_stale_with_admins_as_fallback(db, members):
+    """The removal block is a check, not an invariant - never assume it held."""
+    members["alice"] = dict(MEMBERSHIP, identity="alice", role="member")
+    await create(client_id="scanbot")
+    sa.update_service_account("scanbot", contact="alice")
+
+    del members["alice"]
+    resolved = sa.effective_contact(await sa.get_service_account("scanbot"))
+
+    assert resolved == {"contact": None, "stale": True, "fallback": [OWNER]}
 
 
 @pytest.mark.asyncio
@@ -322,6 +453,38 @@ def test_is_service_account_is_false_for_a_missing_record():
 
 
 # Deletion -----------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_delete_releases_the_seat_after_the_creator_is_offboarded(db, billing, members):
+    """The regression this whole change exists to fix.
+
+    The seat release used to re-derive the billing account from the creator's
+    membership. Once the creator was removed from the account that lookup
+    returned None, the release was skipped, and the account burned a slot
+    against its plan limit permanently - with nothing on any screen to show
+    for it. Reading `account_id` off the record is what ends that.
+    """
+    await create(client_id="scanbot")
+    del members[OWNER]
+
+    assert await sa.delete_service_account("scanbot", authorization="Bearer t") is True
+
+    assert [url for url, _ in billing.released] == [
+        f"https://control.opteryx.app/v1/accounts/{ACCOUNT}/service-accounts/scanbot"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_delete_of_an_un_backfilled_record_still_falls_back_to_the_creator(db, billing):
+    """Not good, but the only source an un-backfilled record has."""
+    seed(db, "legacy", type="service_account", owner=OWNER, status="active")
+
+    assert await sa.delete_service_account("legacy", authorization="Bearer t") is True
+
+    assert [url for url, _ in billing.released] == [
+        f"https://control.opteryx.app/v1/accounts/{ACCOUNT}/service-accounts/legacy"
+    ]
 
 
 @pytest.mark.asyncio

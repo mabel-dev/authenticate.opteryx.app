@@ -52,7 +52,13 @@ def configure_cors(app) -> None:
         CORSMiddleware,
         allow_origins=allowed_origins if allowed_origins else [],
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE"],  # Allow necessary methods
+        # PATCH is here for `PATCH /service-accounts/{client_id}` (description
+        # and contact). Adding a route is not enough on its own: a PATCH from a
+        # browser is preflighted, and a method missing from this list makes the
+        # OPTIONS fail, which surfaces in the page as `TypeError: Failed to
+        # fetch` - a network error with no status, not the 4xx a missing route
+        # would give. Any new non-simple method needs a line here too.
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Admin-Token"],
         max_age=3600,  # Cache preflight requests for 1 hour
     )

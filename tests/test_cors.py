@@ -99,8 +99,10 @@ def test_cors_allowed_methods():
     assert "POST" in allowed_methods
     assert "PATCH" in allowed_methods
 
-    # Should NOT allow DELETE, PUT (not in our allowed list)
-    # Note: This depends on CORS middleware implementation
+    # DELETE is allowed too - the service-account and credential revoke routes
+    # use it. PUT is genuinely absent, but this does not assert that: the
+    # header lists what is allowed, and asserting on an absence here would
+    # break the day a PUT route is legitimately added.
 
 
 def test_cors_allowed_headers():
@@ -135,3 +137,41 @@ def test_cors_allowed_headers():
 
     allowed_headers = resp.headers.get("access-control-allow-headers", "").lower()
     assert "x-admin-token" in allowed_headers
+
+
+def test_cors_preflight_allows_patch(monkeypatch):
+    """A PATCH preflight must succeed, or the browser never sends the request.
+
+    `PATCH /service-accounts/{client_id}` is preflighted (PATCH is not a
+    simple method). A method missing from `allow_methods` makes the OPTIONS
+    fail, and the page sees `TypeError: Failed to fetch` - a network error
+    carrying no status at all, which reads like an outage rather than like the
+    one-line config problem it is. This test is here so adding the route and
+    forgetting the method cannot happen twice.
+    """
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    monkeypatch.delenv("CORS_ALLOW_ALL", raising=False)
+
+    import importlib
+
+    import app.main
+    import app.middleware.cors
+
+    importlib.reload(app.middleware.cors)
+    importlib.reload(app.main)
+
+    client = TestClient(app.main.service)
+
+    resp = client.options(
+        "/service-accounts/scanbot",
+        headers={
+            "Origin": "https://opteryx.app",
+            "Access-Control-Request-Method": "PATCH",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+
+    assert resp.status_code == 200, resp.text
+    allowed = resp.headers.get("access-control-allow-methods", "")
+    assert "PATCH" in allowed, allowed
+    assert resp.headers.get("access-control-allow-origin") == "https://opteryx.app"
