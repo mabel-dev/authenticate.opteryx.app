@@ -266,7 +266,7 @@ async def google_callback(
         <p>Authentication successful. Redirecting...</p>
         <script>
             // Redirect to app with tokens in URL fragment
-            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
+            window.location.href = 'https://opteryx.app/studio/migrate/#token=' + '{access_token}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
         </script>
     </body>
     </html>
@@ -451,7 +451,7 @@ async def github_callback(
     <body>
         <p>Authentication successful. Redirecting...</p>
         <script>
-            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
+            window.location.href = 'https://opteryx.app/studio/migrate/#token=' + '{access_token}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
         </script>
     </body>
     </html>
@@ -879,7 +879,7 @@ async def microsoft_callback(
         <p>Authentication successful. Redirecting...</p>
         <script>
             // Redirect to app with token in URL fragment
-            window.location.href = 'https://opteryx.app/app/migrate/#token=' + '{access_token_local}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
+            window.location.href = 'https://opteryx.app/studio/migrate/#token=' + '{access_token_local}' + '&refresh_token=' + '{refresh_token_jwt}' + '&expires_at=' + '{expires_at}';
         </script>
     </body>
     </html>
