@@ -226,7 +226,7 @@ async def google_callback(
     )
 
     # Log token creation for debugging
-    from app.logging_utils import get_logger
+    from opteryx_shared_services.logging import get_logger
 
     logger = get_logger()
     logger.info(
@@ -586,7 +586,7 @@ async def microsoft_callback(
         discovery.raise_for_status()
         token_endpoint = discovery.json().get("token_endpoint")
     except requests.RequestException as exc:  # pragma: no cover - network error
-        from app.logging_utils import get_logger
+        from opteryx_shared_services.logging import get_logger
 
         logger = get_logger()
         logger.error(f"Failed to discover Microsoft token endpoint: {exc}")
@@ -605,14 +605,14 @@ async def microsoft_callback(
     try:
         r = requests.post(token_endpoint, data=payload, timeout=5.0)
     except requests.RequestException as exc:  # pragma: no cover - network error
-        from app.logging_utils import get_logger
+        from opteryx_shared_services.logging import get_logger
 
         logger = get_logger()
         logger.error(f"Token exchange request failed: {exc}")
         raise HTTPException(status_code=502, detail="Token exchange failed")
 
     # Check response status and log body for debugging
-    from app.logging_utils import get_logger
+    from opteryx_shared_services.logging import get_logger
 
     logger = get_logger()
     if r.status_code != 200:

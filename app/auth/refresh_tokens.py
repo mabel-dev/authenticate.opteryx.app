@@ -169,7 +169,7 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     db = _get_firestore_client()
     doc_ref = refresh_token_ref(db, username, jti)
 
-    from app.logging_utils import get_logger
+    from opteryx_shared_services.logging import get_logger
 
     logger = get_logger()
     logger.info(
