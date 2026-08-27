@@ -33,7 +33,7 @@ from typing import Optional
 from app.core import _get_firestore_client
 from app.firestore_paths import notification_ref
 from app.firestore_paths import notifications_ref
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 
 logger = get_logger()
 

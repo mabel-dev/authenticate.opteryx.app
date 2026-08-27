@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import List
 
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 
 logger = get_logger()
 

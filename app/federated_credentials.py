@@ -52,11 +52,11 @@ import requests
 from jose import JWTError
 from jose import jwt
 
-from app.config_client import get_config
+from opteryx_shared_services.config import get_config
 from app.core import _get_firestore_client
 from app.firestore_paths import AUTH_TOKENS
 from app.firestore_paths import auth_token_ref
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 
 logger = get_logger()
 

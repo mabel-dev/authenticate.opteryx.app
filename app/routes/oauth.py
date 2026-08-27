@@ -14,11 +14,11 @@ from fastapi import Response
 from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
 from jose import jwt
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 
 from app.auth.refresh_tokens import create_oauth_refresh_token
 from app.auth.refresh_tokens import revoke_refresh_token
-from app.config_client import get_config
+from opteryx_shared_services.config import get_config
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record

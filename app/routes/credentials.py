@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from fastapi import Header
 from fastapi import HTTPException
 from fastapi import Path
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 from pydantic import BaseModel
 from pydantic import Field
 

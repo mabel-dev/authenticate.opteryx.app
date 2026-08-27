@@ -54,7 +54,7 @@ from typing import Optional
 import requests
 from google.api_core.exceptions import AlreadyExists
 
-from app.config_client import get_config
+from opteryx_shared_services.config import get_config
 from app.core import _get_firestore_client
 from app.core import _invalidate_client_record
 from app.core import _list_billing_admins
@@ -63,7 +63,7 @@ from app.core import _lookup_membership_in_account
 from app.firestore_paths import auth_tokens_ref
 from app.firestore_paths import client_ref
 from app.firestore_paths import clients_ref
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 
 logger = get_logger()
 

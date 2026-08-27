@@ -33,7 +33,7 @@ from app import notifications
 from app.core import _require_admin
 from app.core import get_authenticated_subject
 from app.docs import docs_metadata
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 from app.validation import validate_client_id
 
 logger = get_logger()

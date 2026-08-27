@@ -4,7 +4,7 @@ from fastapi import HTTPException
 from fastapi import Query
 from fastapi import Request
 from fastapi.responses import JSONResponse
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 from pydantic import BaseModel
 
 from app import client_credentials

@@ -21,7 +21,7 @@ from httpx_oauth.clients.google import GoogleOAuth2
 from app import secret_store
 from app import secrets as microsoft_secrets
 from app.auth.strategies import RSAJWTStrategy
-from app.config_client import get_config
+from opteryx_shared_services.config import get_config
 from app.firestore_paths import IDENTITIES
 from app.firestore_paths import clients_ref
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS

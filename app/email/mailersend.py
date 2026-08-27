@@ -12,7 +12,7 @@ from typing import Optional
 import requests
 
 from app import secret_store
-from app.config_client import get_config
+from opteryx_shared_services.config import get_config
 
 logger = logging.getLogger(__name__)
 

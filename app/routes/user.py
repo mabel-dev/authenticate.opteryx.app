@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from fastapi import Header
 from fastapi import HTTPException
 from jose import jwt
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 
 from app.docs import docs_metadata
 from app.keys import public_jwk_for_date

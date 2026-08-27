@@ -8,10 +8,10 @@ from typing import Optional
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 
 from app import secret_store
-from app.config_client import get_config
+from opteryx_shared_services.config import get_config
 from app.firestore_paths import client_ref
 from app.policies import fetch_policies_for_principal
 

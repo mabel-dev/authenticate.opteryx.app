@@ -7,7 +7,7 @@ import re
 from typing import Optional
 
 from fastapi import HTTPException
-from app.logging_utils import get_logger
+from opteryx_shared_services.logging import get_logger
 
 logger = get_logger()
 
