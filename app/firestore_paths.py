@@ -6,7 +6,6 @@ Every account-scoped document hangs off one root, `clients/{client_id}`:
     clients/{client_id}/identities/{identity_id}    verified IdP links
     clients/{client_id}/auth_tokens/{cred_id}       PATs / client secrets
     clients/{client_id}/refresh_tokens/{jti}        refresh-token sessions
-    clients/{client_id}/notifications/{id}          bell feed (NOTIFICATIONS-DESIGN.md)
 
 This replaces the pre-migration layout, which spread the same account across
 three unrelated roots (`auth_clients/{client_id}`, `clients/{client_id}/
@@ -25,7 +24,6 @@ CLIENTS = "clients"
 IDENTITIES = "identities"
 AUTH_TOKENS = "auth_tokens"
 REFRESH_TOKENS = "refresh_tokens"
-NOTIFICATIONS = "notifications"
 
 # Pre-migration layout. Referenced only by scripts/migrate_collections.py.
 LEGACY_CLIENTS = "auth_clients"
@@ -59,21 +57,6 @@ def auth_token_ref(db, client_id: str, credential_id: str):
     return auth_tokens_ref(db, client_id).document(credential_id)
 
 
-def notifications_ref(db, client_id: str):
-    """The notification feed for `client_id`.
-
-    Every notification is addressed to exactly one account, so this path is
-    also the authorization model: a caller can only ever be handed the feed
-    under their own client_id. See NOTIFICATIONS-DESIGN.md §2.
-    """
-    return client_ref(db, client_id).collection(NOTIFICATIONS)
-
-
-def notification_ref(db, client_id: str, notification_id: str):
-    """A single notification belonging to `client_id`."""
-    return notifications_ref(db, client_id).document(notification_id)
-
-
 def refresh_tokens_ref(db, client_id: str):
     """Refresh-token sessions held by `client_id`."""
     return client_ref(db, client_id).collection(REFRESH_TOKENS)
@@ -89,7 +72,6 @@ __all__ = [
     "IDENTITIES",
     "AUTH_TOKENS",
     "REFRESH_TOKENS",
-    "NOTIFICATIONS",
     "LEGACY_CLIENTS",
     "LEGACY_USERS",
     "LEGACY_CREDENTIALS",
@@ -99,8 +81,6 @@ __all__ = [
     "identities_ref",
     "auth_tokens_ref",
     "auth_token_ref",
-    "notifications_ref",
-    "notification_ref",
     "refresh_tokens_ref",
     "refresh_token_ref",
 ]
