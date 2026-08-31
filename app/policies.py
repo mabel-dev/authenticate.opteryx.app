@@ -8,12 +8,19 @@ logger = get_logger()
 
 WILDCARD_PRINCIPAL = "*"
 
-# Must stay in sync with policy.opteryx's own create/update validation
-# (app/routes/v1/access.py: valid_roles) — that's the only other place role
-# strings are gated before landing in this Firestore collection. Enforced again
-# here because this function is the sole path by which policies reach every
-# minted token: a bad role written some other way must not be embedded silently.
-VALID_ROLES = {"owner", "admin", "writer", "reader"}
+# Must stay in sync with control.opteryx's own create/update validation
+# (app/models/policy.py: ROLES) and with `opteryx_access.roles.ROLES`, the list
+# the engine actually enforces — those are the only other places role strings are
+# gated before landing in this Firestore collection. Enforced again here because
+# this function is the sole path by which policies reach every minted token: a
+# bad role written some other way must not be embedded silently.
+#
+# No `admin`: it is a BILLING role, never a data role. Embedding it in tokens
+# meant the data plane received a role `ACTION_ROLES` has no entry for, which
+# authorised nothing while reading as though it authorised everything. Any
+# `admin` row still in Firestore is now dropped here rather than minted into a
+# token — which matches what the engine already did with it.
+VALID_ROLES = {"owner", "writer", "reader"}
 
 
 def fetch_policies_for_principal(
