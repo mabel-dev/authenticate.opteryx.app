@@ -21,7 +21,7 @@ from typing import Optional
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 
-from app.core import _get_firestore_client
+from app.core import _get_accounts_firestore_client
 from app.firestore_paths import auth_token_ref
 from app.firestore_paths import auth_tokens_ref
 
@@ -78,7 +78,7 @@ async def create_credential(
     )
 
     # Store in Firestore
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     doc_ref = auth_token_ref(db, client_id, cred_id)
 
     metadata = {
@@ -111,7 +111,7 @@ async def verify_credential(
     Returns:
         Credential metadata dict if valid, None otherwise
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     doc_ref = auth_token_ref(db, client_id, cred_id)
     doc = doc_ref.get()
 
@@ -162,7 +162,7 @@ async def verify_any_credential(
     Returns:
         Credential metadata dict if valid, None otherwise
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     creds_ref = auth_tokens_ref(db, client_id)
 
     now = _now()
@@ -204,7 +204,7 @@ async def list_credentials(client_id: str) -> list[dict]:
     Returns:
         List of credential metadata dicts (excluding secret_hash)
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     creds_ref = auth_tokens_ref(db, client_id)
 
     credentials = []
@@ -248,7 +248,7 @@ async def revoke_credential(client_id: str, cred_id: str) -> bool:
     Returns:
         True if credential was found and deleted, False if not found
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     doc_ref = auth_token_ref(db, client_id, cred_id)
     doc = doc_ref.get()
 
@@ -268,7 +268,7 @@ async def cleanup_expired_credentials(client_id: str) -> int:
     Returns:
         Number of credentials deleted
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     creds_ref = auth_tokens_ref(db, client_id)
 
     now = _now()

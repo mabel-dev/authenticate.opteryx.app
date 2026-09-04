@@ -313,7 +313,7 @@ async def list_service_accounts(authorization: Optional[str] = Header(None)):
 )
 async def export_service_accounts(authorization: Optional[str] = Header(None)):
     """Export the billing account's service accounts and credentials as CSV."""
-    from app.core import _get_firestore_client
+    from app.core import _get_accounts_firestore_client
     from app.firestore_paths import auth_tokens_ref
 
     subject, account_id, role = _caller_account(authorization)
@@ -350,7 +350,7 @@ async def export_service_accounts(authorization: Optional[str] = Header(None)):
         ]
     )
 
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     row_count = 0
 
     for account in accounts:

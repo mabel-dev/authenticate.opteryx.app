@@ -24,13 +24,13 @@ from typing import Dict
 from typing import Optional
 
 from app.auth.models import User
-from app.core import _get_firestore_client
+from app.core import _get_accounts_firestore_client
 
 
 class FirestoreUserDatabase:
     def __init__(self, collection_name: str = "users") -> None:
         self.collection_name = collection_name
-        self._db = _get_firestore_client()
+        self._db = _get_accounts_firestore_client()
 
     # Firestore helpers -------------------------------------------------
     def _collection(self):

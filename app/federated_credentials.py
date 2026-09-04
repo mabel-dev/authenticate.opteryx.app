@@ -53,7 +53,7 @@ from jose import JWTError
 from jose import jwt
 
 from opteryx_shared_services.config import get_config
-from app.core import _get_firestore_client
+from app.core import _get_accounts_firestore_client
 from app.firestore_paths import AUTH_TOKENS
 from app.firestore_paths import auth_token_ref
 from opteryx_shared_services.logging import get_logger
@@ -489,7 +489,7 @@ async def register_credential(
         "last_used_at": None,
     }
 
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     auth_token_ref(db, client_id, cred_id).set(metadata)
 
     return cred_id, metadata
@@ -532,7 +532,7 @@ async def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
     from google.api_core.exceptions import FailedPrecondition
     from google.cloud.firestore import FieldFilter
 
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     query = db.collection_group(AUTH_TOKENS).where(
         filter=FieldFilter("federation_key", "==", federation_key(provider.name, subject))
     )

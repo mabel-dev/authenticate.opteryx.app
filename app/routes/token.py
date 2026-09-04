@@ -14,7 +14,7 @@ from app.auth.refresh_tokens import rotate_refresh_token
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.core import _check_client_secret_hash
 from app.core import _get_client_record
-from app.core import _get_firestore_client
+from app.core import _get_accounts_firestore_client
 from app.core import create_access_token
 from app.core import create_user_access_token
 from app.docs import docs_metadata
@@ -208,7 +208,7 @@ async def token_endpoint(
                 from google.cloud import firestore as _firestore
 
                 ts = _firestore.SERVER_TIMESTAMP
-                db = _get_firestore_client()
+                db = _get_accounts_firestore_client()
                 try:
                     client_ref(db, client_id).update(
                         {"last_authenticated_at": ts}

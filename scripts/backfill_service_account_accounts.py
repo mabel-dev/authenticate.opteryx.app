@@ -46,7 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.core import _get_firestore_client  # noqa: E402
+from app.core import _get_accounts_firestore_client  # noqa: E402
 from app.core import _lookup_billing_membership  # noqa: E402
 from app.firestore_paths import clients_ref  # noqa: E402
 from app.service_accounts import SERVICE_ACCOUNT_TYPE  # noqa: E402
@@ -99,7 +99,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     to_write, already_done, stranded = _plan(db, args.force)
 
     if args.report:

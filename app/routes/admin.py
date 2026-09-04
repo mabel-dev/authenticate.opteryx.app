@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from google.cloud import firestore
 from opteryx_shared_services.logging import get_logger
 
-from app.core import _get_firestore_client
+from app.core import _get_accounts_firestore_client
 from app.core import _require_admin
 from app.docs import docs_metadata
 from app.firestore_paths import client_ref
@@ -46,7 +46,7 @@ def admin_reset(
     else:
         secret_hash = _PH.hash(salt + new_secret)
 
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
 
     logger.info(f"admin_reset: updating secret_hash for {client_id} in Firestore")
     doc_ref = client_ref(db, client_id)
@@ -88,7 +88,7 @@ def admin_set_status(
     ]
     if status not in allowed:
         raise HTTPException(status_code=400, detail=f"invalid status; allowed: {allowed}")
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     logger.info(f"admin_set_status: updating status for {client_id} to {status}")
     client_ref(db, client_id).update(
         {"status": status, "updated_at": firestore.SERVER_TIMESTAMP}

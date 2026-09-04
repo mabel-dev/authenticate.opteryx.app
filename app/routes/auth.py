@@ -108,7 +108,7 @@ async def google_callback(
     from google.cloud import firestore as _firestore
 
     from app.auth.refresh_tokens import create_refresh_token
-    from app.core import _get_firestore_client
+    from app.core import _get_accounts_firestore_client
     from app.core import create_access_token
 
     # Always use the production redirect_uri, not request.base_url
@@ -119,7 +119,7 @@ async def google_callback(
         raise HTTPException(status_code=400, detail="unable to fetch google profile")
 
     # Look up identity in Firestore to find the client
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
 
     # Search for identity document across all clients
     # Structure: /clients/{client_id}/identities/{identity_id}
@@ -312,7 +312,7 @@ async def github_callback(
     from google.cloud import firestore as _firestore
 
     from app.auth.refresh_tokens import create_refresh_token
-    from app.core import _get_firestore_client
+    from app.core import _get_accounts_firestore_client
     from app.core import create_access_token
 
     redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
@@ -322,7 +322,7 @@ async def github_callback(
         raise HTTPException(status_code=400, detail="unable to fetch github profile")
 
     # Look up identity in Firestore
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     client_records = clients_ref(db)
     client_id = None
 
@@ -744,10 +744,10 @@ async def microsoft_callback(
     from google.cloud import firestore as _firestore
 
     from app.auth.refresh_tokens import create_refresh_token
-    from app.core import _get_firestore_client
+    from app.core import _get_accounts_firestore_client
     from app.core import create_access_token
 
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
 
     client_records = clients_ref(db)
     client_id_found = None

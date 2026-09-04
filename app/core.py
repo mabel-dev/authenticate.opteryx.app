@@ -79,6 +79,7 @@ def _client_cache_ttl() -> int:
 
 _FIRESTORE_CLIENT: Optional["firestore.Client"] = None
 _FIRESTORE_CATALOGS_CLIENT: Optional["firestore.Client"] = None
+_FIRESTORE_CLIENTS_CLIENT: Optional["firestore.Client"] = None
 
 
 @lru_cache(maxsize=1)
@@ -115,6 +116,45 @@ def _get_firestore_catalogs_client():
     return _FIRESTORE_CATALOGS_CLIENT
 
 
+@lru_cache(maxsize=1)
+def _get_accounts_firestore_client():
+    """Return a cached Firestore client for the `accounts` domain: the
+    `clients` root (account records and their `identities`/`auth_tokens`/
+    `refresh_tokens` subcollections - see `app.firestore_paths`) AND
+    `billing_accounts`/its `members` subcollection - the planned layout moves
+    both into one `accounts` database (`clients` -> `accounts/principals`,
+    `billing_accounts` -> `accounts/billing`), so one client serves both here
+    too.
+
+    Reads the `ACCOUNTS_FIRESTORE_DATABASE` config value (default
+    `"(default)"`, today's database) so that future move is a config flip,
+    not a code change - the code already speaks to whichever database the
+    config names.
+
+    Deliberately a separate client from `_get_firestore_client()`, which
+    keeps serving the OAuth authorization-code and refresh-token collections:
+    those are not part of this move and must keep resolving to `(default)`
+    regardless of where `accounts` ends up.
+    """
+    global _FIRESTORE_CLIENTS_CLIENT
+    if _FIRESTORE_CLIENTS_CLIENT is not None:
+        return _FIRESTORE_CLIENTS_CLIENT
+
+    from google.cloud import firestore  # type: ignore
+
+    project = _detect_project()
+    database = get_config("ACCOUNTS_FIRESTORE_DATABASE", "(default)")
+    logger.info(
+        f"_get_accounts_firestore_client: resolved GCP project={project}, database={database}"
+    )
+    _FIRESTORE_CLIENTS_CLIENT = (
+        firestore.Client(project=project, database=database)
+        if project
+        else firestore.Client(database=database)
+    )
+    return _FIRESTORE_CLIENTS_CLIENT
+
+
 MEMBERS_COLLECTION_GROUP = "members"
 
 
@@ -129,14 +169,14 @@ def _lookup_billing_membership(identity: str) -> Optional[dict]:
     group for a `status == "active"` row (a `pending` invite doesn't count -
     the age gate/billing account only apply once accepted).
 
-    billing_accounts lives in this service's own "(default)" Firestore
-    database (`_get_firestore_client()`, no explicit `database=` arg) -
+    billing_accounts and clients are planned to share one `accounts` database
+    (`_get_accounts_firestore_client()`, `ACCOUNTS_FIRESTORE_DATABASE`) -
     authenticate.opteryx and billing.opteryx are deployed into the same GCP
     project (both resolve `_detect_project()` the same way, no service sets
     an explicit override; see docs/design/api-v2.md in billing.opteryx for
     the fleet-wide precedent of policy.opteryx reading a second database
     directly rather than calling out over HTTP), so no new client or project
-    override is needed here.
+    override is needed here beyond what `clients` already uses.
 
     No membership - or only a `pending` one - is a normal, common case (a
     brand-new identity, or one that hasn't accepted an invite yet), not an
@@ -148,7 +188,7 @@ def _lookup_billing_membership(identity: str) -> Optional[dict]:
     down authentication.
     """
     try:
-        db = _get_firestore_client()
+        db = _get_accounts_firestore_client()
         query = (
             db.collection_group(MEMBERS_COLLECTION_GROUP)
             .where("identity", "==", identity)
@@ -210,7 +250,7 @@ def _list_billing_admins(account_id: str) -> list[str]:
     account's admins are the contact, which is always answerable.
     """
     try:
-        db = _get_firestore_client()
+        db = _get_accounts_firestore_client()
         query = (
             db.collection("billing_accounts")
             .document(account_id)
@@ -237,7 +277,7 @@ def _get_client_record(client_id: str) -> Optional[dict]:
     if entry and now - entry[1] < _client_cache_ttl():
         return entry[0]
 
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
 
     doc = client_ref(db, client_id).get()
     if doc.exists:

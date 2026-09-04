@@ -17,6 +17,7 @@ from typing import Optional
 from jose import JWTError
 from jose import jwt
 
+from app.core import _get_accounts_firestore_client
 from app.core import _get_firestore_client
 from app.firestore_paths import refresh_token_ref
 from app.firestore_paths import refresh_tokens_ref
@@ -62,7 +63,7 @@ async def create_refresh_token(
     exp = _expiry(remember_me)
 
     # Store metadata in Firestore first
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     doc_ref = refresh_token_ref(db, username, jti)
 
     doc_ref.set(
@@ -166,7 +167,7 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
         raise ValueError("not a refresh token")
 
     # Read document, verify sequence, and update
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     doc_ref = refresh_token_ref(db, username, jti)
 
     from opteryx_shared_services.logging import get_logger
@@ -256,7 +257,7 @@ async def revoke_refresh_token(username: str, jti: str) -> None:
         username: User identifier
         jti: Token ID to revoke
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     doc_ref = refresh_token_ref(db, username, jti)
     doc_ref.delete()
 
@@ -267,7 +268,7 @@ def _revoke_all_user_tokens(username: str) -> None:
     Args:
         username: User identifier
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     tokens_ref = refresh_tokens_ref(db, username)
 
     # Delete all documents in batch
@@ -286,7 +287,7 @@ async def list_user_refresh_tokens(username: str) -> list[dict]:
     Returns:
         List of token metadata dicts
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     tokens_ref = refresh_tokens_ref(db, username)
 
     tokens = []

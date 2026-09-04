@@ -55,7 +55,7 @@ import requests
 from google.api_core.exceptions import AlreadyExists
 
 from opteryx_shared_services.config import get_config
-from app.core import _get_firestore_client
+from app.core import _get_accounts_firestore_client
 from app.core import _invalidate_client_record
 from app.core import _list_billing_admins
 from app.core import _lookup_billing_membership
@@ -319,7 +319,7 @@ async def create_service_account(
             "service accounts require an active billing account",
         )
 
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
 
     # Claimed before the identity exists, not after. The other order risks the
     # worse failure: a service account that authenticates and is billed to
@@ -426,7 +426,7 @@ def list_service_accounts_sync(db, account_id: str, created_by: Optional[str] = 
 
 async def list_service_accounts(account_id: str, created_by: Optional[str] = None) -> list[dict]:
     """Every service account belonging to `account_id`."""
-    return list_service_accounts_sync(_get_firestore_client(), account_id, created_by)
+    return list_service_accounts_sync(_get_accounts_firestore_client(), account_id, created_by)
 
 
 _UNSET = object()
@@ -451,7 +451,7 @@ def update_service_account(
     `_UNSET` rather than None for "not provided", because None is a legal
     value for `description` - clearing it has to be expressible.
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     doc_ref = client_ref(db, client_id)
     doc = doc_ref.get()
 
@@ -501,7 +501,7 @@ def update_service_account(
 
 async def get_service_account(client_id: str) -> Optional[dict]:
     """The service account `client_id`, or None if there isn't one."""
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     doc = client_ref(db, client_id).get()
     if not doc.exists:
         return None
@@ -525,7 +525,7 @@ async def delete_service_account(client_id: str, authorization: Optional[str] = 
     gone - releasing first would briefly leave a service account that still
     authenticates while billing nobody.
     """
-    db = _get_firestore_client()
+    db = _get_accounts_firestore_client()
     doc_ref = client_ref(db, client_id)
     doc = doc_ref.get()
 
