@@ -32,8 +32,16 @@ def test_cors_default_no_origins(monkeypatch):
     assert "access-control-allow-origin" not in resp.headers
 
 
-def test_cors_specific_origins(monkeypatch):
-    """Test that CORS only allows specified origins."""
+def test_cors_origins_are_hardcoded_not_read_from_env(monkeypatch):
+    """The allowlist is the constant in the module, not `CORS_ORIGINS`.
+
+    NOTE: `get_cors_origins()` is docstringed "Get allowed CORS origins from
+    environment configuration", but it never reads a `CORS_ORIGINS` value --
+    it returns the module-level `CORS_ORIGINS` list. Setting the environment
+    variable does nothing. This test pins what the code actually does so the
+    gap is visible; whether the env var should be honoured is a decision for
+    the service owner, not something a test should quietly assume.
+    """
     monkeypatch.setenv("CORS_ORIGINS", "https://app.opteryx.com,https://admin.opteryx.com")
     monkeypatch.delenv("CORS_ALLOW_ALL", raising=False)
 
@@ -47,20 +55,42 @@ def test_cors_specific_origins(monkeypatch):
 
     client = TestClient(app.main.service)
 
-    # Request from allowed origin should work
+    # The origin named in the environment is NOT allowed...
     resp = client.get("/health", headers={"Origin": "https://app.opteryx.com"})
-    assert resp.headers.get("access-control-allow-origin") == "https://app.opteryx.com"
+    assert resp.headers.get("access-control-allow-origin") != "https://app.opteryx.com"
 
-    # Request from non-allowed origin should not have CORS header
+    # ...while an origin from the hardcoded list is.
+    resp = client.get("/health", headers={"Origin": "https://opteryx.app"})
+    assert resp.headers.get("access-control-allow-origin") == "https://opteryx.app"
+
+
+def test_cors_rejects_an_unlisted_origin(monkeypatch):
+    """An origin outside the allowlist never gets an allow-origin header."""
+    monkeypatch.delenv("CORS_ALLOW_ALL", raising=False)
+
+    import importlib
+
+    import app.main
+    import app.middleware.cors
+
+    importlib.reload(app.middleware.cors)
+    importlib.reload(app.main)
+
+    client = TestClient(app.main.service)
+
     resp = client.get("/health", headers={"Origin": "https://evil.com"})
-    assert (
-        "access-control-allow-origin" not in resp.headers
-        or resp.headers.get("access-control-allow-origin") != "https://evil.com"
-    )
+    assert resp.headers.get("access-control-allow-origin") != "https://evil.com"
 
 
 def test_cors_allow_all_development(monkeypatch):
-    """Test that CORS_ALLOW_ALL=true allows all origins (development mode)."""
+    """`CORS_ALLOW_ALL=true` reflects the caller's origin back.
+
+    Not the literal "*": the middleware is configured with
+    `allow_credentials=True`, and the CORS spec forbids pairing a wildcard
+    origin with credentials, so Starlette echoes the request's origin instead.
+    The practical effect is still "any origin", which is why the module logs
+    this at ERROR.
+    """
     monkeypatch.setenv("CORS_ALLOW_ALL", "true")
 
     import importlib
@@ -73,9 +103,8 @@ def test_cors_allow_all_development(monkeypatch):
 
     client = TestClient(app.main.service)
 
-    # Any origin should be allowed
     resp = client.get("/health", headers={"Origin": "https://anywhere.com"})
-    assert resp.headers.get("access-control-allow-origin") == "*"
+    assert resp.headers.get("access-control-allow-origin") == "https://anywhere.com"
 
 
 def test_cors_allowed_methods():

@@ -134,7 +134,7 @@ def test_create_access_token_active_membership_sets_billing_claims(mock_keys, mo
         },
     )
     fake_db = FakeFirestoreClient(member_docs=[member_doc])
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", lambda: fake_db)
 
     token, _kid = core.create_access_token(
         client_id="client1", base_url="https://authenticate.opteryx.app", policies=[]
@@ -168,7 +168,7 @@ def test_create_access_token_billing_admin_role_is_minted(mock_keys, monkeypatch
         },
     )
     fake_db = FakeFirestoreClient(member_docs=[member_doc])
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", lambda: fake_db)
 
     token, _kid = core.create_access_token(
         client_id="client1", base_url="https://authenticate.opteryx.app", policies=[]
@@ -188,7 +188,7 @@ def test_create_access_token_no_membership_yields_null_billing_claims(mock_keys,
     monkeypatch.setattr(core, "_get_client_record", lambda client_id: fake_rec)
 
     fake_db = FakeFirestoreClient(member_docs=[])
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", lambda: fake_db)
 
     token, _kid = core.create_access_token(
         client_id="client1", base_url="https://authenticate.opteryx.app", policies=[]
@@ -222,7 +222,7 @@ def test_create_access_token_pending_membership_yields_null_billing_claims(mock_
         },
     )
     fake_db = FakeFirestoreClient(member_docs=[pending_doc])
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", lambda: fake_db)
 
     token, _kid = core.create_access_token(
         client_id="client1", base_url="https://authenticate.opteryx.app", policies=[]
@@ -248,7 +248,7 @@ def test_create_access_token_firestore_failure_fails_open(mock_keys, monkeypatch
     def boom():
         raise RuntimeError("firestore unavailable")
 
-    monkeypatch.setattr(core, "_get_firestore_client", boom)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", boom)
 
     token, _kid = core.create_access_token(
         client_id="client1", base_url="https://authenticate.opteryx.app", policies=[]
@@ -284,7 +284,7 @@ def test_create_user_access_token_active_membership_sets_billing_claims(mock_key
         },
     )
     fake_db = FakeFirestoreClient(member_docs=[member_doc])
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", lambda: fake_db)
 
     token = core.create_user_access_token(username="alice", policies=[])
     decoded = _decode(token, pub)
@@ -302,7 +302,7 @@ def test_create_user_access_token_no_membership_yields_null_billing_claims(mock_
     monkeypatch.setattr(core, "_get_client_record", lambda username: None)
 
     fake_db = FakeFirestoreClient(member_docs=[])
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", lambda: fake_db)
 
     token = core.create_user_access_token(username="brand-new-user", policies=[])
     decoded = _decode(token, pub)
@@ -333,7 +333,7 @@ def test_create_user_access_token_pending_membership_yields_null_billing_claims(
         },
     )
     fake_db = FakeFirestoreClient(member_docs=[pending_doc])
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", lambda: fake_db)
 
     token = core.create_user_access_token(username="bob", policies=[])
     decoded = _decode(token, pub)
@@ -363,7 +363,7 @@ def test_lookup_billing_membership_filters_by_identity_and_active_status(monkeyp
     fake_db = FakeFirestoreClient(
         member_docs=[mine_active, someone_elses_active, mine_pending_elsewhere]
     )
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", lambda: fake_db)
 
     result = core._lookup_billing_membership("carol")
 
@@ -376,6 +376,6 @@ def test_lookup_billing_membership_returns_none_when_no_active_row(monkeypatch):
     from app import core
 
     fake_db = FakeFirestoreClient(member_docs=[])
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: fake_db)
+    monkeypatch.setattr(core, "_get_accounts_firestore_client", lambda: fake_db)
 
     assert core._lookup_billing_membership("nobody") is None

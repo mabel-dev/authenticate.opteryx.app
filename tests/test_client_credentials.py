@@ -84,7 +84,7 @@ async def test_create_credential_success(mock_firestore, monkeypatch):
     """Test creating a new PAT credential."""
     from app.client_credentials import create_credential
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     client_id = "test_client"
     credential_type = "test_credential"
@@ -107,7 +107,7 @@ async def test_create_credential_with_max_expiry(mock_firestore, monkeypatch):
     """Test that credentials cannot exceed 365-day max expiry."""
     from app.client_credentials import create_credential
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     client_id = "test_client"
     credential_type = "test_credential"
@@ -126,7 +126,7 @@ async def test_create_credential_one_year(mock_firestore, monkeypatch):
     """Test that a 1-year (365-day) credential is allowed."""
     from app.client_credentials import create_credential
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     cred_id, secret, metadata = await create_credential(
         client_id="test_client",
@@ -145,7 +145,7 @@ async def test_create_credential_never_expires(mock_firestore, monkeypatch):
     """Test that expires_in_days=None creates a credential with no expiry."""
     from app.client_credentials import create_credential
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     cred_id, secret, metadata = await create_credential(
         client_id="test_client",
@@ -163,7 +163,7 @@ async def test_create_credential_interactive_type(mock_firestore, monkeypatch):
     """Test creating an interactive credential."""
     from app.client_credentials import create_credential
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     client_id = "test_client"
 
@@ -184,7 +184,7 @@ async def test_verify_credential_success(mock_firestore, monkeypatch):
     from app.client_credentials import verify_credential
     from argon2 import PasswordHasher
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     client_id = "test_client"
     cred_id = "test_cred"
@@ -243,7 +243,7 @@ async def test_verify_credential_wrong_secret(mock_firestore, monkeypatch):
     from app.client_credentials import verify_credential
     from argon2 import PasswordHasher
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     client_id = "test_client"
     cred_id = "test_cred_id"
@@ -300,7 +300,7 @@ async def test_verify_credential_expired(mock_firestore, monkeypatch):
     from app.client_credentials import verify_credential
     from argon2 import PasswordHasher
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     client_id = "test_client"
     cred_id = "test_cred_id"
@@ -357,7 +357,7 @@ async def test_list_credentials(mock_firestore, monkeypatch):
     from app.client_credentials import list_credentials
     from argon2 import PasswordHasher
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     client_id = "test_client"
     ph = PasswordHasher()
@@ -426,7 +426,7 @@ async def test_revoke_credential(mock_firestore, monkeypatch):
     from app.client_credentials import revoke_credential
     from argon2 import PasswordHasher
 
-    monkeypatch.setattr("app.client_credentials._get_firestore_client", lambda: mock_firestore)
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
     client_id = "test_client"
     cred_id = "cred001"

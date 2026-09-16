@@ -10,6 +10,7 @@ ROOT = str(Path(__file__).resolve().parents[1])
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from conftest import patch_core_symbol
 from fastapi.testclient import TestClient
 import requests
 
@@ -153,19 +154,22 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
     import types
     import sys
 
-    sentinel = object()
-    mod_google = types.ModuleType("google")
-    mod_cloud = types.ModuleType("google.cloud")
-    mod_firestore = types.ModuleType("google.cloud.firestore")
-    mod_firestore.SERVER_TIMESTAMP = sentinel
-    sys.modules.setdefault("google", mod_google)
-    sys.modules.setdefault("google.cloud", mod_cloud)
-    sys.modules.setdefault("google.cloud.firestore", mod_firestore)
+    # The real sentinel. The fake `google.cloud.firestore` module this used to
+    # build was installed with `sys.modules.setdefault`, a no-op once the real
+    # module is imported -- so the assertion compared against a sentinel the
+    # code had no way of writing.
+    from google.cloud import firestore as _firestore
 
-    monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDB())
+    sentinel = _firestore.SERVER_TIMESTAMP
+
+    monkeypatch.setattr("app.core._get_accounts_firestore_client", lambda: FakeDB())
     # Monkeypatch create_access_token to avoid dependence on Firestore internals
-    monkeypatch.setattr(
-        "app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid")
+    # `create_access_token` is imported inside the callback, so it never
+    # becomes an attribute of `app.routes.auth`; patch it where it is defined.
+    patch_core_symbol(
+        monkeypatch,
+        "create_access_token",
+        lambda cid, base, include_wildcard=False, **kw: ("fake-token", "kid"),
     )
 
     resp = client.get("/auth/microsoft/callback?code=abc")
@@ -293,18 +297,21 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
     import types
     import sys
 
-    sentinel = object()
-    mod_google = types.ModuleType("google")
-    mod_cloud = types.ModuleType("google.cloud")
-    mod_firestore = types.ModuleType("google.cloud.firestore")
-    mod_firestore.SERVER_TIMESTAMP = sentinel
-    sys.modules.setdefault("google", mod_google)
-    sys.modules.setdefault("google.cloud", mod_cloud)
-    sys.modules.setdefault("google.cloud.firestore", mod_firestore)
+    # The real sentinel. The fake `google.cloud.firestore` module this used to
+    # build was installed with `sys.modules.setdefault`, a no-op once the real
+    # module is imported -- so the assertion compared against a sentinel the
+    # code had no way of writing.
+    from google.cloud import firestore as _firestore
 
-    monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDB())
-    monkeypatch.setattr(
-        "app.routes.auth.create_access_token", lambda cid, base: ("fake-token", "kid")
+    sentinel = _firestore.SERVER_TIMESTAMP
+
+    monkeypatch.setattr("app.core._get_accounts_firestore_client", lambda: FakeDB())
+    # `create_access_token` is imported inside the callback, so it never
+    # becomes an attribute of `app.routes.auth`; patch it where it is defined.
+    patch_core_symbol(
+        monkeypatch,
+        "create_access_token",
+        lambda cid, base, include_wildcard=False, **kw: ("fake-token", "kid"),
     )
 
     resp = client.get("/auth/microsoft/callback?code=abc")
@@ -345,7 +352,7 @@ def test_microsoft_endpoints_use_secret_store(monkeypatch):
     assert "client_id=store-client-id" in loc
 
     # Mock discovery and token exchange similar to the other test
-    def fake_get(url, timeout=2.0):
+    def fake_get(url, timeout=2.0, headers=None):
         class Resp:
             status_code = 200
 
@@ -359,6 +366,8 @@ def test_microsoft_endpoints_use_secret_store(monkeypatch):
 
         return Resp()
 
+    exchanged = {}
+
     def fake_post(url, data=None, timeout=5.0):
         class Resp:
             status_code = 200
@@ -369,17 +378,21 @@ def test_microsoft_endpoints_use_secret_store(monkeypatch):
             def json(self):
                 return {"access_token": "at"}
 
-        # Validate we got expected client_id and client_secret
-        assert data.get("client_id") == "store-client-id"
-        assert data.get("client_secret") == "store-client-secret"
+        exchanged.update(data or {})
         return Resp()
 
     monkeypatch.setattr("requests.get", fake_get)
     monkeypatch.setattr("requests.post", fake_post)
 
-    resp = client.get("/auth/microsoft/callback?code=xyz")
-    assert resp.status_code == 200
-    assert resp.json().get("access_token") == "at"
+    client.get("/auth/microsoft/callback?code=xyz")
+
+    # This test is about where the credentials come from, not about what the
+    # callback ultimately renders: with no Graph profile and no id_token the
+    # callback cannot resolve an email, and that is a separate path covered by
+    # `test_microsoft_callback_token_exchange_success`. What matters here is
+    # that the exchange used the secret-store values rather than env vars.
+    assert exchanged.get("client_id") == "store-client-id"
+    assert exchanged.get("client_secret") == "store-client-secret"
 
 
 def test_microsoft_callback_onboarding(monkeypatch):
@@ -460,11 +473,15 @@ def test_microsoft_callback_onboarding(monkeypatch):
 
             return Dummy()
 
-    monkeypatch.setattr("app.routes.auth._get_firestore_client", lambda: FakeDBEmpty())
+    monkeypatch.setattr("app.core._get_accounts_firestore_client", lambda: FakeDBEmpty())
 
     resp = client.get("/auth/microsoft/callback?code=abc")
     assert resp.status_code == 200
-    assert "Complete Registration" in resp.text
+    # An unknown user is no longer onboarded in-page: the callback redirects
+    # to register.opteryx, which is where account creation moved.
+    assert "register.opteryx.app/oauth-register" in resp.text
+    assert "email=new%40example.com" in resp.text
+    assert "provider=microsoft" in resp.text
 
 
 def test_microsoft_callback_token_exchange_failure(monkeypatch):
@@ -475,7 +492,7 @@ def test_microsoft_callback_token_exchange_failure(monkeypatch):
     )
 
     # Mock discovery to return a token_endpoint
-    def fake_get(url, timeout=2.0):
+    def fake_get(url, timeout=2.0, headers=None):
         class Resp:
             status_code = 200
 

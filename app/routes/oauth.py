@@ -35,6 +35,18 @@ logger = get_logger()
 router = APIRouter(tags=["OAuth2/OIDC"])
 
 
+def _audience() -> str:
+    """The `aud` this service issues, and therefore the one it accepts.
+
+    Mirrors `app.routes.auth._audience()` -- same key, same default -- so the
+    audience the service mints and the audience these endpoints verify cannot
+    drift apart. They previously did: this read `DATA_AUDIENCE`, defaulting to
+    "opteryx-api", while `create_access_token` hardcodes `aud: "opteryx"`, so
+    introspection and userinfo rejected every token the service issued.
+    """
+    return get_config("TOKEN_AUDIENCE", "opteryx")
+
+
 def _not_implemented(detail: str) -> None:
     """Consistent 501 response for unimplemented OAuth2/OIDC flows."""
     raise HTTPException(status_code=501, detail=detail)
@@ -405,7 +417,7 @@ def introspect(token: str = Form(...), token_type_hint: Optional[str] = Form(Non
             token,
             pub_pem,
             algorithms=["RS256"],
-            audience=get_config("DATA_AUDIENCE", "opteryx-api"),
+            audience=_audience(),
         )
         now = int(datetime.now(timezone.utc).timestamp())
         if claims.get("exp", 0) < now:
@@ -484,7 +496,7 @@ def userinfo(authorization: Optional[str] = Header(None)):
             token,
             pub_pem,
             algorithms=["RS256"],
-            audience=get_config("DATA_AUDIENCE", "opteryx-api"),
+            audience=_audience(),
         )
         # Return a minimal userinfo set
         return {

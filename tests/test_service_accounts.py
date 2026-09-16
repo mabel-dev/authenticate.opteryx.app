@@ -146,7 +146,7 @@ def members():
 @pytest.fixture
 def db(monkeypatch, billing, members):
     store = FakeFirestore()
-    monkeypatch.setattr(sa, "_get_firestore_client", lambda: store)
+    monkeypatch.setattr(sa, "_get_accounts_firestore_client", lambda: store)
     monkeypatch.setattr(sa, "_lookup_billing_membership", lambda identity: members.get(identity))
     # Bound at import in `sa`, so patching core would not reach it - and an
     # unpatched one falls through to a real Firestore client.

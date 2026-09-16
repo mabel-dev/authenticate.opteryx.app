@@ -24,6 +24,17 @@ dependencies = [
     "setuptools>=84.0.0"
 ]
 
+[project.optional-dependencies]
+# Test-only deps. Kept out of the runtime dependency list so the Cloud Run
+# image (which installs from `dependencies` alone) never ships them.
+dev = [
+    "pytest>=8",
+    # The suite is mostly `async def` tests; without this they are collected
+    # and then skipped-as-errors rather than run.
+    "pytest-asyncio>=0.24",
+    "httpx",
+]
+
 [tool.isort]
 profile = "black"
 extend_skip_glob = ["tests/**"]
@@ -46,3 +57,12 @@ docstring-code-line-length = 100
 [tool.setuptools.packages.find]
 include = ["app*"]
 exclude = ["cloudbuild*", "scripts*", "tests*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# `auto` rather than `strict`: most async tests here carry no
+# `@pytest.mark.asyncio` marker, and under strict mode they are silently not
+# executed.
+asyncio_mode = "auto"
+filterwarnings = ["ignore::DeprecationWarning"]
+

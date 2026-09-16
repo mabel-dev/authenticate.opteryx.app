@@ -5,6 +5,7 @@ import secrets
 from types import SimpleNamespace
 
 import pytest
+from conftest import patch_core_symbol
 from app.main import service
 from fastapi.testclient import TestClient
 
@@ -18,7 +19,11 @@ class DummyDoc:
         self.exists = False
 
     def get(self):
-        return SimpleNamespace(exists=self.exists)
+        # The real Firestore snapshot carries the data as well as `exists`;
+        # the code-exchange path reads `.to_dict()` off it.
+        return SimpleNamespace(
+            exists=self.exists, to_dict=lambda: self.data or {}, reference=self
+        )
 
     def to_dict(self):
         return self.data or {}
@@ -77,40 +82,18 @@ class DummyDB:
         return self._collections[name]
 
 
-def test_admin_register_accepts_redirect_uris(monkeypatch):
-    from app import core
-    from app import secret_store
-
-    monkeypatch.setattr(secret_store, "get_secret_value", lambda name: "admin-secret")
-    dummy_db = DummyDB()
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
-
-    client = TestClient(service)
-    data = {
-        "client_id": "my-client",
-        "client_secret": "secret",
-        "status": "not-activated",
-        "scopes": "read,write",
-        "redirect_uris": "https://app.example/callback,https://app2.example/cb",
-    }
-    headers = {"x-admin-token": "admin-secret"}
-    resp = client.post("/v1/admin/register", data=data, headers=headers)
-    assert resp.status_code == 200
-    stored = dummy_db.collection("clients").document("my-client").data
-    assert stored is not None
-    assert stored.get("redirect_uris") == [
-        "https://app.example/callback",
-        "https://app2.example/cb",
-    ]
-
-
-def test_oauth_authorization_code_pkce_flow(monkeypatch):
+# `test_admin_register_accepts_redirect_uris` stood here. It exercised
+# POST /v1/admin/register, removed in c2ea8e8 ("registration") when
+# self-service registration moved to register.opteryx. The PKCE flow
+# below is the part of this file that still has an endpoint behind it.
+def test_oauth_authorization_code_pkce_flow(monkeypatch, signing_keypair, signing_kid):
     from app import core
     from app import keys
 
     # Create dummy DB and monkeypatch firestore functions
     dummy_db = DummyDB()
-    monkeypatch.setattr(core, "_get_firestore_client", lambda: dummy_db)
+    patch_core_symbol(monkeypatch, "_get_firestore_client", lambda: dummy_db)
+    patch_core_symbol(monkeypatch, "_get_accounts_firestore_client", lambda: dummy_db)
 
     # Build fake client record with redirect_uris and active status
     client_id = "client-pub"
@@ -123,17 +106,43 @@ def test_oauth_authorization_code_pkce_flow(monkeypatch):
         "status": "active",
         "redirect_uris": [redirect_uri],
     }
-    monkeypatch.setattr(
-        core, "_get_client_record", lambda cid: fake_rec if cid == client_id else None
+    patch_core_symbol(
+        monkeypatch, "_get_client_record", lambda cid: fake_rec if cid == client_id else None
     )
 
-    # Provide a keypair from app.keys.generate_keypair
-    priv, pub = keys.generate_keypair()
-    today_kid = datetime.date.today().strftime("%Y%m%d")
+    # Sign with the session keypair from conftest, so `public_pem_for_date`
+    # (which /oauth/authorize uses to check the session cookie) agrees.
+    priv, pub = signing_keypair
+    today_kid = signing_kid
     monkeypatch.setattr(keys, "ensure_key_for_date", lambda date: today_kid)
     monkeypatch.setattr(keys, "get_private_pem_for_date", lambda kid: priv)
 
-    client = TestClient(service)
+    # https base_url, not the default http: the refresh cookie is set with
+    # `secure=True`, and a cookie jar will refuse to store -- and therefore
+    # never send back -- a Secure cookie received over plain http. Over http
+    # the last leg of this flow fails with "missing refresh_token" for a
+    # reason that has nothing to do with the service.
+    client = TestClient(service, base_url="https://testserver")
+
+    # /oauth/authorize only mints a code for a caller who has already signed
+    # in -- the `opteryx_token` cookie the IDP callbacks set is what proves it.
+    # Without this the endpoint answers 401 before PKCE is ever considered.
+    from jose import jwt as _jwt
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    session_token = _jwt.encode(
+        {
+            "sub": client_id,
+            "iss": "https://authenticate.opteryx.app",
+            "aud": "opteryx",
+            "iat": int(now.timestamp()),
+            "exp": int((now + datetime.timedelta(minutes=5)).timestamp()),
+        },
+        priv,
+        algorithm="RS256",
+        headers={"kid": today_kid},
+    )
+    client.cookies.set("opteryx_token", session_token)
 
     # PKCE code verifier and challenge
     code_verifier = secrets.token_urlsafe(64)[:64]
@@ -151,7 +160,7 @@ def test_oauth_authorization_code_pkce_flow(monkeypatch):
             "code_challenge_method": "S256",
             "state": "xyz",
         },
-        allow_redirects=False,
+        follow_redirects=False,
     )
     assert resp.status_code in (302, 307)
     loc = resp.headers.get("location")
@@ -185,7 +194,9 @@ def test_oauth_authorization_code_pkce_flow(monkeypatch):
     sc = token_resp.headers.get("set-cookie")
     assert sc is not None
 
-    # Introspect the returned access token
+    # Introspect the returned access token. This needed a `DATA_AUDIENCE`
+    # override until the audience mismatch was fixed; introspection now
+    # verifies the same audience the service mints. See test_token_audience.py.
     intros = client.post("/oauth/introspect", data={"token": j["access_token"]})
     assert intros.status_code == 200
     assert intros.json().get("active") is True

@@ -198,7 +198,7 @@ def binding(
 
 def use_bindings(monkeypatch, *docs) -> FakeFirestore:
     db = FakeFirestore(list(docs))
-    monkeypatch.setattr(fc, "_get_firestore_client", lambda: db)
+    monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: db)
     return db
 
 
@@ -419,7 +419,7 @@ async def test_register_stores_a_binding_with_no_secret(monkeypatch):
             written.update(data)
 
     monkeypatch.setattr(fc, "auth_token_ref", lambda db, client_id, cred_id: Ref())
-    monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
+    monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: object())
 
     cred_id, metadata = await fc.register_credential(
         "scan-uploader",
@@ -442,7 +442,7 @@ async def test_register_stores_a_binding_with_no_secret(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_register_rejects_a_repository_name_in_place_of_an_id(monkeypatch):
-    monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
+    monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: object())
 
     with pytest.raises(ValueError, match="numeric GitHub repository id"):
         await fc.register_credential("scan-uploader", fc.PROVIDER_GITHUB, REPOSITORY)
@@ -450,7 +450,7 @@ async def test_register_rejects_a_repository_name_in_place_of_an_id(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_register_caps_the_binding_lifetime(monkeypatch):
-    monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
+    monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: object())
 
     with pytest.raises(ValueError, match="cannot exceed"):
         await fc.register_credential(
@@ -756,7 +756,7 @@ async def test_google_binding_can_pin_the_email(google_environment, monkeypatch)
 async def test_registering_pins_a_provider_does_not_issue(monkeypatch):
     """A pin on a claim that never arrives looks exactly like a binding that
     silently does not work, so it is refused at registration."""
-    monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
+    monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: object())
 
     with pytest.raises(ValueError, match="cannot pin"):
         await fc.register_credential(
@@ -769,7 +769,7 @@ async def test_registering_pins_a_provider_does_not_issue(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_registering_rejects_an_unknown_provider(monkeypatch):
-    monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
+    monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: object())
 
     with pytest.raises(ValueError, match="unknown provider"):
         await fc.register_credential("loader", "gitlab", "123")
@@ -777,7 +777,7 @@ async def test_registering_rejects_an_unknown_provider(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_registering_rejects_an_email_in_place_of_an_id(monkeypatch):
-    monkeypatch.setattr(fc, "_get_firestore_client", lambda: object())
+    monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: object())
 
     with pytest.raises(ValueError, match="numeric unique id"):
         await fc.register_credential("loader", fc.PROVIDER_GOOGLE, SERVICE_ACCOUNT_EMAIL)

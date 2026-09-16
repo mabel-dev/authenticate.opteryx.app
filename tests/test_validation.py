@@ -1,40 +1,49 @@
-"""Tests for input validation."""
+"""Tests for input validation.
+
+`validate_scopes` and `validate_worker` used to be tested here too. Both were
+removed in c2ea8e8 ("registration") along with the `/v1/admin/register`
+endpoint that was their only caller -- self-service registration moved to
+register.opteryx. Their tests are gone with them rather than left importing
+names that no longer exist.
+"""
 
 import pytest
 from app.validation import validate_client_id
 from app.validation import validate_kid
-from app.validation import validate_scopes
-from app.validation import validate_worker
 from fastapi import HTTPException
 
 
 class TestClientIdValidation:
-    """Test client_id validation rules."""
+    """Test client_id validation rules.
+
+    The contract is `^[a-zA-Z][a-zA-Z0-9_-]{3,31}$` plus an explicit length
+    guard: a leading letter, then 3-31 more of letter/digit/underscore/hyphen,
+    so 4-32 characters in total.
+    """
 
     def test_valid_client_ids(self):
-        """Test valid client_id formats."""
         valid_ids = [
             "client123",
             "MyClient",
-            "a",
-            "A",
+            "abcd",  # the four-character floor
             "test_client",
             "test-client",
             "Client_123-ABC",
+            "a" * 32,  # the thirty-two character ceiling
         ]
         for client_id in valid_ids:
             validate_client_id(client_id)  # Should not raise
 
     def test_invalid_client_ids(self):
-        """Test invalid client_id formats."""
         invalid_ids = [
             "",  # empty
+            "abc",  # one short of the floor
+            "a" * 33,  # one past the ceiling
             "123client",  # starts with number
             "_client",  # starts with underscore
             "-client",  # starts with hyphen
             "client@123",  # invalid character
             "client.name",  # dot not allowed
-            "a" * 65,  # too long (>64 chars)
         ]
         for client_id in invalid_ids:
             with pytest.raises(HTTPException) as exc_info:
@@ -42,81 +51,17 @@ class TestClientIdValidation:
             assert exc_info.value.status_code == 401
             assert exc_info.value.detail == "authentication failed"
 
+    def test_rejection_is_opaque_to_the_caller(self):
+        """A malformed client_id must not be distinguishable from a wrong one.
 
-class TestScopesValidation:
-    """Test scopes validation rules."""
-
-    def test_valid_scopes(self):
-        """Test valid scope formats."""
-        valid_scopes = [
-            "read",
-            "write",
-            "read,write",
-            "user_profile",
-            "user-profile",
-            "Read-Write_Access",
-            "openid, profile, email",  # with spaces
-        ]
-        for scopes in valid_scopes:
-            validate_scopes(scopes)  # Should not raise
-
-    def test_invalid_scopes(self):
-        """Test invalid scope formats."""
-        invalid_scopes = [
-            "read@write",  # invalid character
-            "scope.name",  # dot not allowed in scope
-            "123scope",  # starts with number
-            "scope!",  # invalid character
-        ]
-        for scopes in invalid_scopes:
-            with pytest.raises(HTTPException) as exc_info:
-                validate_scopes(scopes)
-            assert exc_info.value.status_code == 400
-
-    def test_none_and_empty_scopes(self):
-        """Test that None and empty scopes are allowed."""
-        validate_scopes(None)  # Should not raise
-        validate_scopes("")  # Should not raise
-
-
-class TestWorkerValidation:
-    """Test worker name validation rules."""
-
-    def test_valid_workers(self):
-        """Test valid worker name formats."""
-        valid_workers = [
-            "worker1",
-            "my-worker",
-            "worker.service",
-            "api-gateway-v2",
-            "service.example.com",
-            "worker123.prod.cluster",
-            "a",  # single character
-            "1",  # single digit
-        ]
-        for worker in valid_workers:
-            validate_worker(worker)  # Should not raise
-
-    def test_invalid_workers(self):
-        """Test invalid worker name formats."""
-        invalid_workers = [
-            "-worker",  # starts with hyphen
-            "worker-",  # ends with hyphen
-            ".worker",  # starts with dot
-            "worker.",  # ends with dot
-            "worker@host",  # invalid character
-            "worker_name",  # underscore not allowed
-            "a" * 254,  # too long (>253 chars)
-        ]
-        for worker in invalid_workers:
-            with pytest.raises(HTTPException) as exc_info:
-                validate_worker(worker)
-            assert exc_info.value.status_code == 400
-
-    def test_none_and_empty_worker(self):
-        """Test that None and empty worker are allowed."""
-        validate_worker(None)  # Should not raise
-        validate_worker("")  # Should not raise
+        Both answer 401 with the same body; the specific reason goes to the
+        log. Otherwise the error text is an oracle telling a prober which
+        client_ids are well-formed.
+        """
+        with pytest.raises(HTTPException) as exc_info:
+            validate_client_id("!!!")
+        assert exc_info.value.detail == "authentication failed"
+        assert "Malformed client_id" in exc_info.value.headers["WWW-Authenticate"]
 
 
 class TestKidValidation:
@@ -143,6 +88,7 @@ class TestKidValidation:
             "abcdefgh",  # letters
             "2025120a",  # mixed
             None,  # None
+            "../../secret",  # path traversal via the kid
         ]
         for kid in invalid_kids:
             with pytest.raises(HTTPException) as exc_info:

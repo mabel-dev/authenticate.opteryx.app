@@ -6,6 +6,7 @@ import datetime
 import uuid
 
 import pytest
+from conftest import patch_core_symbol
 from app.main import service
 from fastapi.testclient import TestClient
 from jose import jwt
@@ -15,11 +16,11 @@ pytest.importorskip("argon2")
 
 
 @pytest.fixture
-def mock_keys(monkeypatch):
+def mock_keys(monkeypatch, signing_keypair):
     """Fixture providing mock RSA keys."""
     from app import keys
 
-    priv, pub = keys.generate_keypair()
+    priv, pub = signing_keypair  # conftest pins this pair for the whole suite
     today_kid = datetime.date.today().strftime("%Y%m%d")
 
     monkeypatch.setattr(keys, "ensure_key_for_date", lambda date: today_kid)
@@ -29,7 +30,7 @@ def mock_keys(monkeypatch):
     return priv, pub, today_kid
 
 
-def test_token_endpoint_refresh_grant(mock_keys, monkeypatch):
+def test_token_endpoint_refresh_grant(mock_keys, monkeypatch, signing_keypair):
     """Test /token endpoint with grant_type=refresh_token."""
     from app.auth import refresh_tokens
 
@@ -42,7 +43,7 @@ def test_token_endpoint_refresh_grant(mock_keys, monkeypatch):
     refresh_payload = {
         "sub": username,
         "idp": "google",
-        "type": "refresh",
+        "token_type": "refresh",
         "seq": 0,
         "jti": str(uuid.uuid4()),
         "iat": int(now.timestamp()),
@@ -68,9 +69,15 @@ def test_token_endpoint_refresh_grant(mock_keys, monkeypatch):
     new_access_token = jwt.encode(new_access_payload, priv, algorithm="RS256", headers={"kid": kid})
 
     async def mock_rotate(refresh_token):
-        return new_refresh_token, new_access_token, 2419200
+        # rotate_refresh_token returns (new_refresh_token, user_data); the
+        # route mints the access token itself from the username it finds here.
+        return new_refresh_token, {"username": username, "idp": "google"}
 
-    monkeypatch.setattr(refresh_tokens, "rotate_refresh_token", mock_rotate)
+    # `app.routes.token` did `from ... import rotate_refresh_token` at import,
+    # so patching the defining module alone would leave the route on the real one.
+    patch_core_symbol(monkeypatch, "rotate_refresh_token", mock_rotate)
+    patch_core_symbol(monkeypatch, "_get_client_record", lambda cid: {"client_id": username, "scopes": []})
+    monkeypatch.setattr("app.core._get_firestore_catalogs_client", lambda: None)
 
     # Make request to /token endpoint
     client = TestClient(service)
@@ -100,7 +107,7 @@ def test_token_endpoint_refresh_grant(mock_keys, monkeypatch):
     assert refresh_decoded["seq"] == 1  # Sequence incremented
 
 
-def test_token_endpoint_missing_refresh_token(mock_keys):
+def test_token_endpoint_missing_refresh_token(mock_keys, signing_keypair):
     """Test /token endpoint rejects refresh_token grant without refresh_token parameter."""
     client = TestClient(service)
 
@@ -115,7 +122,7 @@ def test_token_endpoint_missing_refresh_token(mock_keys):
     assert resp.status_code == 400
 
 
-def test_token_endpoint_invalid_refresh_token(mock_keys, monkeypatch):
+def test_token_endpoint_invalid_refresh_token(mock_keys, monkeypatch, signing_keypair):
     """Test /token endpoint rejects invalid refresh tokens."""
     from app.auth import refresh_tokens
     from fastapi import HTTPException
@@ -136,7 +143,7 @@ def test_token_endpoint_invalid_refresh_token(mock_keys, monkeypatch):
     assert resp.status_code == 401
 
 
-def test_token_endpoint_client_credentials_with_pat(mock_keys, monkeypatch):
+def test_token_endpoint_client_credentials_with_pat(mock_keys, monkeypatch, signing_keypair):
     """Test /token endpoint uses PAT verification for client_credentials grant."""
     from app import client_credentials
     from app import core
@@ -146,14 +153,17 @@ def test_token_endpoint_client_credentials_with_pat(mock_keys, monkeypatch):
     client_id = "test_client"
     client_secret = "test_secret_1234567890abcdef"
 
-    # Mock PAT verification to succeed
-    monkeypatch.setattr(
-        client_credentials, "verify_credential", lambda client_id, cred_id, provided_secret: True
-    )
+    # The route calls `verify_any_credential` (async), not `verify_credential`.
+    async def _verify_ok(cid, secret):
+        return {"client_id": cid, "credential_id": "cred-1"}
+
+    patch_core_symbol(monkeypatch, "verify_any_credential", _verify_ok)
+    # `_mint_machine_token` treats a None catalogs handle as "no policies".
+    monkeypatch.setattr("app.core._get_firestore_catalogs_client", lambda: None)
 
     # Mock core functions for token creation
     fake_rec = {"client_id": client_id, "scopes": ["read"]}
-    monkeypatch.setattr(core, "_get_client_record", lambda cid: fake_rec)
+    patch_core_symbol(monkeypatch, "_get_client_record", lambda cid: fake_rec)
 
     client = TestClient(service)
     resp = client.post(
@@ -173,7 +183,7 @@ def test_token_endpoint_client_credentials_with_pat(mock_keys, monkeypatch):
     assert j["token_type"] == "bearer"
 
 
-def test_token_endpoint_client_credentials_fallback(mock_keys, monkeypatch):
+def test_token_endpoint_client_credentials_fallback(mock_keys, monkeypatch, signing_keypair):
     """Test /token endpoint falls back to legacy client record when PAT fails."""
     from app import client_credentials
     from app import core
@@ -183,10 +193,13 @@ def test_token_endpoint_client_credentials_fallback(mock_keys, monkeypatch):
     client_id = "test_client"
     client_secret = "test_secret"
 
-    # Mock PAT verification to fail
-    monkeypatch.setattr(
-        client_credentials, "verify_credential", lambda client_id, cred_id, provided_secret: False
-    )
+    # No PAT matches, so the route falls through to the legacy client record.
+    async def _verify_none(cid, secret):
+        return None
+
+    patch_core_symbol(monkeypatch, "verify_any_credential", _verify_none)
+    monkeypatch.setattr("app.core._get_firestore_catalogs_client", lambda: None)
+    monkeypatch.setattr("app.core._lookup_billing_membership", lambda identity: None)
 
     # Mock legacy client verification to succeed
     fake_rec = {
@@ -195,12 +208,12 @@ def test_token_endpoint_client_credentials_fallback(mock_keys, monkeypatch):
         "salt": None,
         "scopes": ["read"],
     }
-    monkeypatch.setattr(core, "_get_client_record", lambda cid: fake_rec)
-    monkeypatch.setattr(
-        core, "_check_client_secret_hash", lambda secret_hash, provided, salt=None: True
+    patch_core_symbol(monkeypatch, "_get_client_record", lambda cid: fake_rec)
+    patch_core_symbol(
+        monkeypatch, "_check_client_secret_hash", lambda secret_hash, provided, salt=None: True
     )
 
-    client = TestClient(app)
+    client = TestClient(service)
     resp = client.post(
         "/token",
         data={
@@ -218,7 +231,7 @@ def test_token_endpoint_client_credentials_fallback(mock_keys, monkeypatch):
     assert "refresh_token" not in j or j.get("refresh_token") is None
 
 
-def test_token_endpoint_unsupported_grant_type(mock_keys):
+def test_token_endpoint_unsupported_grant_type(mock_keys, signing_keypair):
     """Test /token endpoint rejects unsupported grant types."""
     client = TestClient(service)
 

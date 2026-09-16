@@ -8,6 +8,8 @@ path of every read and write so a drift shows up here first.
 
 from __future__ import annotations
 
+import importlib
+
 import pytest
 
 from app import firestore_paths
@@ -78,8 +80,14 @@ class RecordingDB:
 @pytest.fixture
 def db(monkeypatch):
     recorder = RecordingDB()
+    # `app.auth.refresh_tokens` is the only module still holding both handles:
+    # the OAuth refresh collection stays on the default database while the
+    # account collections moved. Patch whichever names a module actually binds.
     for module in ("app.core", "app.client_credentials", "app.auth.refresh_tokens"):
-        monkeypatch.setattr(f"{module}._get_firestore_client", lambda: recorder)
+        for accessor in ("_get_firestore_client", "_get_accounts_firestore_client"):
+            mod = importlib.import_module(module)
+            if hasattr(mod, accessor):
+                monkeypatch.setattr(mod, accessor, lambda: recorder)
     return recorder
 
 
