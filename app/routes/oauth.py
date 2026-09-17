@@ -16,6 +16,10 @@ from fastapi.responses import RedirectResponse
 from jose import jwt
 from opteryx_shared_services.logging import get_logger
 
+from app.audit import METHOD_AUTHORIZATION_CODE
+from app.audit import METHOD_REFRESH
+from app.audit import emit_sign_in
+from app.audit import emit_sign_out
 from app.auth.refresh_tokens import create_oauth_refresh_token
 from app.auth.refresh_tokens import revoke_refresh_token
 from opteryx_shared_services.config import get_config
@@ -283,6 +287,19 @@ async def oauth_token(
             include_wildcard=True,
         )
 
+        # The SUBJECT, not the OAuth client. On this endpoint the two are
+        # different parties - `client_id` is the application that was
+        # authorised and `sub` is the person who authorised it - and the audit
+        # table's `subject` column means the person, as it does everywhere
+        # else in the fleet. Recording the application here would make one
+        # busy integration look like the platform's most active user.
+        emit_sign_in(
+            sub,
+            METHOD_REFRESH,
+            new_session=False,
+            detail={"client_id": client_id_from_token},
+        )
+
         return {
             "access_token": token_str,
             "token_type": "bearer",
@@ -377,6 +394,14 @@ async def oauth_token(
             max_age=int((refresh_expires - now).total_seconds()),
             path="/",
         )
+        # `sub` and not `client_id`, for the reason given on the refresh grant
+        # above: the person is the subject, the application is context.
+        emit_sign_in(
+            sub,
+            METHOD_AUTHORIZATION_CODE,
+            detail={"client_id": data.get("client_id")},
+        )
+
         return {
             "access_token": token_str,
             "token_type": "bearer",
@@ -555,6 +580,7 @@ async def logout(request: Request, next: Optional[str] = None):
                     try:
                         await revoke_refresh_token(username, jti)
                         logger.info(f"logout: revoked refresh token jti={jti} for user={username}")
+                        emit_sign_out(username, sessions_revoked=1)
                     except Exception:
                         logger.warning(
                             f"logout: failed to revoke refresh token jti={jti} for user={username}"

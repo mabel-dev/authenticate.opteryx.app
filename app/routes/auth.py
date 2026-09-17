@@ -24,6 +24,10 @@ from app.auth.strategies import RSAJWTStrategy
 from opteryx_shared_services.config import get_config
 from app.firestore_paths import IDENTITIES
 from app.firestore_paths import clients_ref
+from app.audit import METHOD_GITHUB
+from app.audit import METHOD_GOOGLE
+from app.audit import METHOD_MICROSOFT
+from app.audit import emit_sign_in
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.docs import docs_metadata
 
@@ -232,6 +236,7 @@ async def google_callback(
     logger.info(
         f"Google OAuth: Created tokens for client_id={client_id}, access_token_length={len(access_token)}, refresh_token_length={len(refresh_token_jwt) if refresh_token_jwt else 0}"
     )
+    emit_sign_in(client_id, METHOD_GOOGLE)
 
     expires_at = int(
         (
@@ -420,6 +425,8 @@ async def github_callback(
         },
         remember_me=_remember_me_from_state(state),
     )
+
+    emit_sign_in(client_id, METHOD_GITHUB)
 
     expires_at = int(
         (
@@ -852,6 +859,8 @@ async def microsoft_callback(
         },
         remember_me=_remember_me_from_state(state),
     )
+
+    emit_sign_in(client_id_found, METHOD_MICROSOFT)
 
     if set_cookie:
         response = JSONResponse({"okay": True})

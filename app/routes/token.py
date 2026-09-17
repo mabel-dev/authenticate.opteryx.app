@@ -9,6 +9,11 @@ from pydantic import BaseModel
 
 from app import client_credentials
 from app import federated_credentials
+from app.audit import METHOD_CLIENT_CREDENTIALS
+from app.audit import METHOD_REFRESH
+from app.audit import METHOD_TOKEN_EXCHANGE
+from app.audit import emit_sign_in
+from app.audit import emit_sign_in_failure
 from app.firestore_paths import client_ref
 from app.auth.refresh_tokens import rotate_refresh_token
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
@@ -113,6 +118,9 @@ async def token_endpoint(
             logger.warning(
                 f"Token endpoint: refresh token validation failed - error={str(e)}, request_path={request.url.path}"
             )
+            # No subject: the refresh token did not validate, so the username
+            # inside it is not an established principal.
+            emit_sign_in_failure(METHOD_REFRESH, reason="invalid_refresh_token")
             raise HTTPException(
                 status_code=401,
                 detail="invalid_grant",
@@ -148,6 +156,11 @@ async def token_endpoint(
             policies=policies,
         )
 
+        # A refresh is an authentication, but it is NOT a sign-in — see
+        # app/audit.py. Recorded with new_session=False so the sign-in count
+        # stays a count of people arriving rather than of tabs staying open.
+        emit_sign_in(client_id, METHOD_REFRESH, new_session=False)
+
         return {
             "access_token": access_token,
             "refresh_token": new_refresh_token,
@@ -171,6 +184,7 @@ async def token_endpoint(
             rec = _get_client_record(client_id)
             if not rec:
                 logger.warning(f"Token endpoint: client not found - client_id={client_id}")
+                emit_sign_in_failure(METHOD_CLIENT_CREDENTIALS, reason="unknown_client")
                 raise HTTPException(
                     status_code=401,
                     detail="authentication failed",
@@ -181,6 +195,9 @@ async def token_endpoint(
             if status != "active":
                 logger.warning(
                     f"Token endpoint: client not active - client_id={client_id}, status={status}"
+                )
+                emit_sign_in_failure(
+                    METHOD_CLIENT_CREDENTIALS, reason="inactive_client", client_id=client_id
                 )
                 raise HTTPException(
                     status_code=403,
@@ -193,6 +210,9 @@ async def token_endpoint(
                 secret_hash, client_secret, salt=salt
             ):
                 logger.warning(f"Token endpoint: invalid client secret - client_id={client_id}")
+                emit_sign_in_failure(
+                    METHOD_CLIENT_CREDENTIALS, reason="bad_secret", client_id=client_id
+                )
                 raise HTTPException(
                     status_code=401,
                     detail="authentication failed",
@@ -202,6 +222,8 @@ async def token_endpoint(
             # Legacy flow: use create_access_token
             base_url = "https://authenticate.opteryx.app"
             token, kid = create_access_token(client_id, base_url)
+
+            emit_sign_in(client_id, METHOD_CLIENT_CREDENTIALS, detail={"credential": "legacy"})
 
             # Update last authenticated timestamp
             try:
@@ -241,6 +263,7 @@ async def token_endpoint(
             }
 
         # PAT flow: credential verified
+        emit_sign_in(client_id, METHOD_CLIENT_CREDENTIALS, detail={"credential": "pat"})
         return _mint_machine_token(client_id)
 
     # Handle federated workload identity (RFC 8693 token exchange). The client
@@ -264,6 +287,7 @@ async def token_endpoint(
             logger.warning(
                 f"Token endpoint: federated token rejected - reason={exc.reason}, error={exc}"
             )
+            emit_sign_in_failure(METHOD_TOKEN_EXCHANGE, reason=f"subject_token:{exc.reason}")
             raise HTTPException(
                 status_code=401,
                 detail="authentication failed",
@@ -278,6 +302,7 @@ async def token_endpoint(
                 f"repository_id={claims.get('repository_id')}, "
                 f"email={claims.get('email')}"
             )
+            emit_sign_in_failure(METHOD_TOKEN_EXCHANGE, reason="no_binding")
             raise HTTPException(
                 status_code=401,
                 detail="authentication failed",
@@ -291,6 +316,9 @@ async def token_endpoint(
             f"subject={binding[2].get('subject')}, label={binding[2].get('label')}"
         )
 
+        emit_sign_in(
+            federated_client_id, METHOD_TOKEN_EXCHANGE, detail={"credential_id": cred_id}
+        )
         return _mint_machine_token(federated_client_id)
 
     else:
