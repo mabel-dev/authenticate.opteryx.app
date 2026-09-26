@@ -19,7 +19,7 @@ dependencies = [
     "requests==2.34.2",
     "python-multipart==0.0.32",
     "google-cloud-secret-manager==2.30.0",
-    "google-cloud-firestore==2.30.0",
+    "google-cloud-firestore==2.31.0",
     "argon2-cffi==25.1.0",
     "setuptools>=84.0.0"
 ]
