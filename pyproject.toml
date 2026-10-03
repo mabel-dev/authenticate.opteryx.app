@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "opteryx-authenticate"
-version = "0.0.1"
+version = "0.0.2"
 description = "Opteryx Authentication service"
 requires-python = '>=3.13'
 dependencies = [
@@ -65,4 +65,3 @@ testpaths = ["tests"]
 # executed.
 asyncio_mode = "auto"
 filterwarnings = ["ignore::DeprecationWarning"]
-
