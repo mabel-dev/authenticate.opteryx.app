@@ -90,7 +90,7 @@ def _mint_machine_token(client_id: str) -> dict:
         description="Creates access tokens for client credentials or refresh-token exchanges used by customer integrations.",
     ),
 )
-async def token_endpoint(
+def token_endpoint(
     request: Request,
     grant_type: str = Form("client_credentials"),
     client_id: str = Form(None),
@@ -113,7 +113,7 @@ async def token_endpoint(
             raise HTTPException(status_code=400, detail="refresh_token required")
 
         try:
-            new_refresh_token, user_data = await rotate_refresh_token(refresh_token)
+            new_refresh_token, user_data = rotate_refresh_token(refresh_token)
         except ValueError as e:
             logger.warning(
                 f"Token endpoint: refresh token validation failed - error={str(e)}, request_path={request.url.path}"
@@ -177,7 +177,7 @@ async def token_endpoint(
         validate_client_id(client_id)
 
         # Try PAT verification first (new flow)
-        credential_data = await client_credentials.verify_any_credential(client_id, client_secret)
+        credential_data = client_credentials.verify_any_credential(client_id, client_secret)
 
         if not credential_data:
             # Fall back to legacy client record verification
@@ -294,7 +294,7 @@ async def token_endpoint(
                 headers={"WWW-Authenticate": 'Bearer error="invalid_grant"'},
             )
 
-        binding = await federated_credentials.find_credential(claims)
+        binding = federated_credentials.find_credential(claims)
         if binding is None:
             logger.warning(
                 "Token endpoint: no federated credential registered - "

@@ -139,65 +139,58 @@ def test_client_adapter_reads_clients(db):
     assert db.read == ["clients/acme"]
 
 
-@pytest.mark.asyncio
-async def test_credential_create_writes_auth_tokens(db):
+def test_credential_create_writes_auth_tokens(db):
     from app.client_credentials import create_credential
 
-    cred_id, _secret, _metadata = await create_credential("acme", expires_in_days=30)
+    cred_id, _secret, _metadata = create_credential("acme", expires_in_days=30)
 
     assert db.written == [f"clients/acme/auth_tokens/{cred_id}"]
 
 
-@pytest.mark.asyncio
-async def test_credential_verify_reads_auth_tokens(db):
+def test_credential_verify_reads_auth_tokens(db):
     from app.client_credentials import verify_credential
 
-    await verify_credential("acme", "cred-1", "secret")
+    verify_credential("acme", "cred-1", "secret")
 
     assert db.read == ["clients/acme/auth_tokens/cred-1"]
 
 
-@pytest.mark.asyncio
-async def test_credential_revoke_targets_auth_tokens(db):
+def test_credential_revoke_targets_auth_tokens(db):
     from app.client_credentials import revoke_credential
 
-    await revoke_credential("acme", "cred-1")
+    revoke_credential("acme", "cred-1")
 
     assert db.read == ["clients/acme/auth_tokens/cred-1"]
 
 
-@pytest.mark.asyncio
-async def test_verify_any_credential_streams_auth_tokens(db):
+def test_verify_any_credential_streams_auth_tokens(db):
     from app.client_credentials import verify_any_credential
 
-    await verify_any_credential("acme", "secret")
+    verify_any_credential("acme", "secret")
 
     assert db.streamed == ["clients/acme/auth_tokens"]
 
 
-@pytest.mark.asyncio
-async def test_list_credentials_streams_auth_tokens(db):
+def test_list_credentials_streams_auth_tokens(db):
     from app.client_credentials import list_credentials
 
-    await list_credentials("acme")
+    list_credentials("acme")
 
     assert db.streamed == ["clients/acme/auth_tokens"]
 
 
-@pytest.mark.asyncio
-async def test_refresh_token_revoke_targets_refresh_tokens(db):
+def test_refresh_token_revoke_targets_refresh_tokens(db):
     from app.auth.refresh_tokens import revoke_refresh_token
 
-    await revoke_refresh_token("acme", "jti-1")
+    revoke_refresh_token("acme", "jti-1")
 
     assert db.deleted == ["clients/acme/refresh_tokens/jti-1"]
 
 
-@pytest.mark.asyncio
-async def test_list_refresh_tokens_streams_refresh_tokens(db):
+def test_list_refresh_tokens_streams_refresh_tokens(db):
     from app.auth.refresh_tokens import list_user_refresh_tokens
 
-    await list_user_refresh_tokens("acme")
+    list_user_refresh_tokens("acme")
 
     assert db.streamed == ["clients/acme/refresh_tokens"]
 

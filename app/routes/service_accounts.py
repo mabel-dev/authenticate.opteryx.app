@@ -238,7 +238,7 @@ def _serialize(client_id: str, record: dict) -> dict:
         ),
     ),
 )
-async def create_service_account(
+def create_service_account(
     request: CreateServiceAccountRequest,
     authorization: Optional[str] = Header(None),
 ):
@@ -256,7 +256,7 @@ async def create_service_account(
         )
 
     try:
-        record = await service_accounts.create_service_account(
+        record = service_accounts.create_service_account(
             owner=owner,
             client_id=client_id,
             description=request.description,
@@ -281,13 +281,13 @@ async def create_service_account(
         ),
     ),
 )
-async def list_service_accounts(authorization: Optional[str] = Header(None)):
+def list_service_accounts(authorization: Optional[str] = Header(None)):
     """List the billing account's service accounts."""
     subject, account_id, _ = _caller_account(authorization)
 
     return [
         _serialize(account["client_id"], account)
-        for account in await service_accounts.list_service_accounts(account_id, subject)
+        for account in service_accounts.list_service_accounts(account_id, subject)
     ]
 
 
@@ -311,7 +311,7 @@ async def list_service_accounts(authorization: Optional[str] = Header(None)):
         }
     },
 )
-async def export_service_accounts(authorization: Optional[str] = Header(None)):
+def export_service_accounts(authorization: Optional[str] = Header(None)):
     """Export the billing account's service accounts and credentials as CSV."""
     from app.core import _get_accounts_firestore_client
     from app.firestore_paths import auth_tokens_ref
@@ -327,7 +327,7 @@ async def export_service_accounts(authorization: Optional[str] = Header(None)):
             detail="only a billing admin may export the service account report",
         )
 
-    accounts = await service_accounts.list_service_accounts(account_id, subject)
+    accounts = service_accounts.list_service_accounts(account_id, subject)
 
     buffer = io.StringIO()
     writer = csv.writer(buffer)
@@ -440,7 +440,7 @@ async def export_service_accounts(authorization: Optional[str] = Header(None)):
         ),
     ),
 )
-async def update_service_account(
+def update_service_account(
     request: UpdateServiceAccountRequest,
     client_id: str = Path(..., description="Service account identifier"),
     authorization: Optional[str] = Header(None),
@@ -468,7 +468,7 @@ async def update_service_account(
 
 
 @router.get("/service-accounts/{client_id}", response_model=ServiceAccountResponse)
-async def get_service_account(
+def get_service_account(
     client_id: str = Path(..., description="Service account identifier"),
     authorization: Optional[str] = Header(None),
     x_admin_token: Optional[str] = Header(None),
@@ -480,7 +480,7 @@ async def get_service_account(
 
 
 @router.delete("/service-accounts/{client_id}")
-async def delete_service_account(
+def delete_service_account(
     client_id: str = Path(..., description="Service account identifier"),
     authorization: Optional[str] = Header(None),
     x_admin_token: Optional[str] = Header(None),
@@ -496,7 +496,7 @@ async def delete_service_account(
     """
     _require_manage(client_id, authorization, x_admin_token)
 
-    deleted = await service_accounts.delete_service_account(client_id, authorization=authorization)
+    deleted = service_accounts.delete_service_account(client_id, authorization=authorization)
     if not deleted:
         raise HTTPException(status_code=404, detail="service account not found")
 

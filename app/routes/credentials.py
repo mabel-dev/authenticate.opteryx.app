@@ -231,7 +231,7 @@ class RegisterFederatedCredentialResponse(BaseModel):
 
 
 @router.post("/clients/{client_id}/credentials", response_model=CreateCredentialResponse)
-async def create_credential(
+def create_credential(
     client_id: str = Path(..., description="Client identifier"),
     request: CreateCredentialRequest = ...,
     authorization: Optional[str] = Header(None),
@@ -255,7 +255,7 @@ async def create_credential(
     _authorize_client_access(client_id, authorization, x_admin_token)
 
     try:
-        cred_id, secret, metadata = await client_credentials.create_credential(
+        cred_id, secret, metadata = client_credentials.create_credential(
             client_id=client_id,
             credential_type=request.type,
             expires_in_days=request.expires_in_days,
@@ -279,7 +279,7 @@ async def create_credential(
     "/clients/{client_id}/federated-credentials",
     response_model=RegisterFederatedCredentialResponse,
 )
-async def register_federated_credential(
+def register_federated_credential(
     client_id: str = Path(..., description="Client identifier"),
     request: RegisterFederatedCredentialRequest = ...,
     authorization: Optional[str] = Header(None),
@@ -310,7 +310,7 @@ async def register_federated_credential(
     _authorize_client_access(client_id, authorization, x_admin_token)
 
     try:
-        cred_id, metadata = await federated_credentials.register_credential(
+        cred_id, metadata = federated_credentials.register_credential(
             client_id=client_id,
             provider_name=request.provider,
             subject=request.subject,
@@ -341,7 +341,7 @@ async def register_federated_credential(
 
 
 @router.get("/clients/{client_id}/credentials", response_model=list[CredentialMetadata])
-async def list_credentials(
+def list_credentials(
     client_id: str = Path(..., description="Client identifier"),
     authorization: Optional[str] = Header(None),
     x_admin_token: Optional[str] = Header(None),
@@ -356,7 +356,7 @@ async def list_credentials(
     """
     _authorize_client_access(client_id, authorization, x_admin_token)
 
-    credentials = await client_credentials.list_credentials(client_id)
+    credentials = client_credentials.list_credentials(client_id)
 
     # Convert timestamps to ISO strings for JSON serialization
     result = []
@@ -385,7 +385,7 @@ async def list_credentials(
 
 
 @router.delete("/clients/{client_id}/credentials/{credential_id}")
-async def revoke_credential(
+def revoke_credential(
     client_id: str = Path(..., description="Client identifier"),
     credential_id: str = Path(..., description="Credential ID to revoke"),
     authorization: Optional[str] = Header(None),
@@ -405,7 +405,7 @@ async def revoke_credential(
     """
     _authorize_client_access(client_id, authorization, x_admin_token)
 
-    success = await client_credentials.revoke_credential(client_id, credential_id)
+    success = client_credentials.revoke_credential(client_id, credential_id)
 
     if not success:
         raise HTTPException(status_code=404, detail="credential not found")

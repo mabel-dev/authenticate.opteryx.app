@@ -164,8 +164,7 @@ def mock_keys(monkeypatch, signing_keypair):
     return priv, pub, today_kid
 
 
-@pytest.mark.asyncio
-async def test_create_refresh_token(mock_firestore, mock_keys, monkeypatch, signing_keypair):
+def test_create_refresh_token(mock_firestore, mock_keys, monkeypatch, signing_keypair):
     """Test creating a new refresh token."""
     from app.auth.refresh_tokens import create_refresh_token
 
@@ -182,7 +181,7 @@ async def test_create_refresh_token(mock_firestore, mock_keys, monkeypatch, sign
     idp = "google"
     device_metadata = {"user_agent": "Test Browser", "ip": "127.0.0.1"}
 
-    refresh_token_jwt, expires_in = await create_refresh_token(
+    refresh_token_jwt, expires_in = create_refresh_token(
         username=username, idp=idp, device_metadata=device_metadata
     )
 
@@ -191,7 +190,7 @@ async def test_create_refresh_token(mock_firestore, mock_keys, monkeypatch, sign
     assert expires_in == 57600  # 16 hours -- the default when remember_me is not set
 
     # "Remember me" opts into the long session
-    _, remembered_expires_in = await create_refresh_token(
+    _, remembered_expires_in = create_refresh_token(
         username=username, idp=idp, device_metadata=device_metadata, remember_me=True
     )
     assert remembered_expires_in == 2419200  # 28 days in seconds
@@ -214,8 +213,7 @@ async def test_create_refresh_token(mock_firestore, mock_keys, monkeypatch, sign
     assert "iat" in decoded
 
 
-@pytest.mark.asyncio
-async def test_rotate_refresh_token_success(mock_firestore, mock_keys, monkeypatch, signing_keypair):
+def test_rotate_refresh_token_success(mock_firestore, mock_keys, monkeypatch, signing_keypair):
     """A valid refresh token rotates, bumping the stored sequence by one.
 
     `create_refresh_token` already writes the document at the real path, so
@@ -228,14 +226,14 @@ async def test_rotate_refresh_token_success(mock_firestore, mock_keys, monkeypat
     priv, pub, kid = mock_keys
 
     username = "test_user"
-    refresh_token_jwt, _ = await create_refresh_token(
+    refresh_token_jwt, _ = create_refresh_token(
         username=username, idp="google", device_metadata={"ua": "Test"}
     )
     jti = jwt.decode(refresh_token_jwt, pub, algorithms=["RS256"], options={"verify_aud": False})[
         "jti"
     ]
 
-    new_refresh_token, user_data = await rotate_refresh_token(refresh_token=refresh_token_jwt)
+    new_refresh_token, user_data = rotate_refresh_token(refresh_token=refresh_token_jwt)
 
     assert new_refresh_token is not None
     assert new_refresh_token != refresh_token_jwt
@@ -253,8 +251,7 @@ async def test_rotate_refresh_token_success(mock_firestore, mock_keys, monkeypat
     assert mock_firestore.refresh_tokens_for(username)._docs[jti]["sequence-id"] == 1
 
 
-@pytest.mark.asyncio
-async def test_rotated_token_keeps_the_original_session_expiry(
+def test_rotated_token_keeps_the_original_session_expiry(
     mock_firestore, mock_keys, monkeypatch, signing_keypair
 ):
     """Rotation must not extend the session window.
@@ -268,12 +265,12 @@ async def test_rotated_token_keeps_the_original_session_expiry(
     _patch_db(monkeypatch, mock_firestore)
     priv, pub, kid = mock_keys
 
-    original, _ = await create_refresh_token(username="test_user", idp="google")
+    original, _ = create_refresh_token(username="test_user", idp="google")
     original_exp = jwt.decode(
         original, pub, algorithms=["RS256"], options={"verify_aud": False}
     )["exp"]
 
-    rotated, _ = await rotate_refresh_token(refresh_token=original)
+    rotated, _ = rotate_refresh_token(refresh_token=original)
     rotated_exp = jwt.decode(
         rotated, pub, algorithms=["RS256"], options={"verify_aud": False}
     )["exp"]
@@ -281,8 +278,7 @@ async def test_rotated_token_keeps_the_original_session_expiry(
     assert rotated_exp == original_exp
 
 
-@pytest.mark.asyncio
-async def test_rotate_refresh_token_reuse_detection(
+def test_rotate_refresh_token_reuse_detection(
     mock_firestore, mock_keys, monkeypatch, signing_keypair
 ):
     """Replaying an already-rotated token revokes the whole session.
@@ -298,21 +294,20 @@ async def test_rotate_refresh_token_reuse_detection(
     priv, pub, kid = mock_keys
 
     username = "test_user"
-    original, _ = await create_refresh_token(username=username, idp="google")
+    original, _ = create_refresh_token(username=username, idp="google")
 
     # First rotation succeeds and advances the sequence.
-    await rotate_refresh_token(refresh_token=original)
+    rotate_refresh_token(refresh_token=original)
 
     # Replaying the original must now be refused.
     with pytest.raises(ValueError, match="reuse detected"):
-        await rotate_refresh_token(refresh_token=original)
+        rotate_refresh_token(refresh_token=original)
 
     # ...and the session is gone, so even the legitimately rotated token dies.
     assert mock_firestore.refresh_tokens_for(username)._docs == {}
 
 
-@pytest.mark.asyncio
-async def test_rotate_rejects_an_access_token(
+def test_rotate_rejects_an_access_token(
     mock_firestore, mock_keys, monkeypatch, signing_keypair
 ):
     """An access token must not be usable as a refresh token.
@@ -342,12 +337,11 @@ async def test_rotate_rejects_an_access_token(
     )
 
     with pytest.raises(ValueError, match="not a refresh token"):
-        await rotate_refresh_token(refresh_token=access_token)
+        rotate_refresh_token(refresh_token=access_token)
 
 
 
-@pytest.mark.asyncio
-async def test_rotate_expired_refresh_token(mock_firestore, mock_keys, monkeypatch, signing_keypair):
+def test_rotate_expired_refresh_token(mock_firestore, mock_keys, monkeypatch, signing_keypair):
     """Test that expired refresh tokens are rejected."""
     from app.auth.refresh_tokens import rotate_refresh_token
 
@@ -379,11 +373,10 @@ async def test_rotate_expired_refresh_token(mock_firestore, mock_keys, monkeypat
 
     # Try to rotate - should fail with 401
     with pytest.raises(Exception):  # Will raise either HTTPException or jwt.ExpiredSignatureError
-        await rotate_refresh_token(refresh_token=expired_token)
+        rotate_refresh_token(refresh_token=expired_token)
 
 
-@pytest.mark.asyncio
-async def test_rotate_nonexistent_token(mock_firestore, mock_keys, monkeypatch, signing_keypair):
+def test_rotate_nonexistent_token(mock_firestore, mock_keys, monkeypatch, signing_keypair):
     """A well-signed token with no Firestore record is treated as revoked.
 
     Deleting the document is how revocation is implemented, so "no record"
@@ -411,11 +404,10 @@ async def test_rotate_nonexistent_token(mock_firestore, mock_keys, monkeypatch, 
     )
 
     with pytest.raises(ValueError, match="revoked"):
-        await rotate_refresh_token(refresh_token=token)
+        rotate_refresh_token(refresh_token=token)
 
 
-@pytest.mark.asyncio
-async def test_revoke_refresh_token(mock_firestore, mock_keys, monkeypatch, signing_keypair):
+def test_revoke_refresh_token(mock_firestore, mock_keys, monkeypatch, signing_keypair):
     """Test explicit token revocation (deletion)."""
     from app.auth.refresh_tokens import create_refresh_token, revoke_refresh_token
 
@@ -429,7 +421,7 @@ async def test_revoke_refresh_token(mock_firestore, mock_keys, monkeypatch, sign
 
     # Create refresh token
     username = "test_user"
-    refresh_token_jwt, _ = await create_refresh_token(
+    refresh_token_jwt, _ = create_refresh_token(
         username=username, idp="google", device_metadata={}
     )
 
@@ -460,7 +452,7 @@ async def test_revoke_refresh_token(mock_firestore, mock_keys, monkeypatch, sign
     assert jti in refresh_tokens_collection._docs
 
     # Revoke the token
-    await revoke_refresh_token(username=username, jti=jti)
+    revoke_refresh_token(username=username, jti=jti)
 
     # Verify token deleted
     assert jti not in refresh_tokens_collection._docs

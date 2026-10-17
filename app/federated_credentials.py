@@ -408,7 +408,7 @@ def federation_key(provider: str, subject: str) -> str:
     return f"{provider}:{subject}"
 
 
-async def register_credential(
+def register_credential(
     client_id: str,
     provider_name: str,
     subject: str,
@@ -515,7 +515,7 @@ def _binding_matches(data: dict, claims: dict, provider: Provider) -> bool:
     return True
 
 
-async def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
+def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
     """Resolve verified claims to the binding that accepts them.
 
     Returns (client_id, credential_id, credential_metadata), or None when the
@@ -575,7 +575,7 @@ async def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
     return client_id, doc.id, data
 
 
-async def revoke_credential(client_id: str, cred_id: str) -> bool:
+def revoke_credential(client_id: str, cred_id: str) -> bool:
     """Revoke a federated binding by deleting its document.
 
     Bindings live in the same collection as PATs, so
@@ -584,4 +584,4 @@ async def revoke_credential(client_id: str, cred_id: str) -> bool:
     """
     from app.client_credentials import revoke_credential as _revoke
 
-    return await _revoke(client_id, cred_id)
+    return _revoke(client_id, cred_id)

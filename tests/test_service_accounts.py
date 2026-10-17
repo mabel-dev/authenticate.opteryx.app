@@ -188,9 +188,8 @@ def seed(db, client_id, **fields):
 # Creation -----------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_create_records_the_owner(db):
-    record = await create(description="scan uploads")
+def test_create_records_the_owner(db):
+    record = create(description="scan uploads")
 
     assert record["client_id"] == "scanbot"
     assert record["owner"] == OWNER
@@ -201,10 +200,9 @@ async def test_create_records_the_owner(db):
     assert stored["owner"] == OWNER
 
 
-@pytest.mark.asyncio
-async def test_create_claims_a_billing_seat(db, billing):
+def test_create_claims_a_billing_seat(db, billing):
     """The seat is what puts the account on somebody's bill."""
-    await create()
+    create()
 
     assert len(billing.claimed) == 1
     url, payload, headers = billing.claimed[0]
@@ -215,8 +213,7 @@ async def test_create_claims_a_billing_seat(db, billing):
     assert headers["Authorization"] == "Bearer caller-token"
 
 
-@pytest.mark.asyncio
-async def test_the_seat_is_claimed_before_the_identity_exists(db, billing):
+def test_the_seat_is_claimed_before_the_identity_exists(db, billing):
     """Ordering matters: the failure this avoids is a service account that
     authenticates and is billed to nobody."""
     order = []
@@ -231,31 +228,29 @@ async def test_the_seat_is_claimed_before_the_identity_exists(db, billing):
     real_create = doc.create
     doc.create = lambda data: (order.append("identity"), real_create(data))[1]
 
-    await create()
+    create()
 
     assert order == ["seat", "identity"]
 
 
-@pytest.mark.asyncio
-async def test_create_requires_a_billing_account(db, billing, monkeypatch):
+def test_create_requires_a_billing_account(db, billing, monkeypatch):
     """The gate that makes service accounts a billed feature rather than a
     free way to hold extra principals."""
     monkeypatch.setattr(sa, "_lookup_billing_membership", lambda identity: None)
 
     with pytest.raises(sa.ServiceAccountError) as exc:
-        await create()
+        create()
 
     assert exc.value.reason == "billing_required"
     assert not db.collection("clients").document("scanbot").exists
     assert billing.claimed == []
 
 
-@pytest.mark.asyncio
-async def test_a_plan_with_no_room_is_refused_in_billings_own_words(db, billing):
+def test_a_plan_with_no_room_is_refused_in_billings_own_words(db, billing):
     billing.claim_response = FakeResponse(402, {"detail": "this plan allows 5 service accounts"})
 
     with pytest.raises(sa.ServiceAccountError) as exc:
-        await create()
+        create()
 
     assert exc.value.reason == "plan_limit"
     # Passed through: billing knows the limit, this service does not.
@@ -263,60 +258,55 @@ async def test_a_plan_with_no_room_is_refused_in_billings_own_words(db, billing)
     assert not db.collection("clients").document("scanbot").exists
 
 
-@pytest.mark.asyncio
-async def test_an_unreachable_billing_service_refuses_rather_than_fails_open(db, billing):
+def test_an_unreachable_billing_service_refuses_rather_than_fails_open(db, billing):
     """Failing open here would be the one way to get an unbilled service
     account."""
     billing.claim_error = requests.RequestException("connection refused")
 
     with pytest.raises(sa.ServiceAccountError) as exc:
-        await create()
+        create()
 
     assert exc.value.reason == "billing_unavailable"
     assert not db.collection("clients").document("scanbot").exists
 
 
-@pytest.mark.asyncio
-async def test_create_rejects_a_name_already_taken(db, billing, members):
+def test_create_rejects_a_name_already_taken(db, billing, members):
     """Names are flat and first-come, across billing accounts as well as within one."""
     members["someone-else"] = dict(MEMBERSHIP, identity="someone-else")
-    await create()
+    create()
 
     with pytest.raises(sa.ServiceAccountError) as exc:
-        await create(owner="someone-else")
+        create(owner="someone-else")
 
     assert exc.value.reason == "name_taken"
 
 
-@pytest.mark.asyncio
-async def test_a_collision_releases_the_seat_it_claimed(db, billing):
+def test_a_collision_releases_the_seat_it_claimed(db, billing):
     """Otherwise a failed create quietly costs its owner a seat."""
     seed(db, "alice", status="active")
 
     with pytest.raises(sa.ServiceAccountError):
-        await create(client_id="alice")
+        create(client_id="alice")
 
     assert len(billing.released) == 1
     assert billing.released[0][0].endswith("/v1/accounts/acct-1/service-accounts/alice")
 
 
-@pytest.mark.asyncio
-async def test_create_rejects_a_name_held_by_a_human_account(db, billing):
+def test_create_rejects_a_name_held_by_a_human_account(db, billing):
     """Names are flat and first-come, shared with human accounts."""
     seed(db, "alice", status="active")
 
     with pytest.raises(sa.ServiceAccountError) as exc:
-        await create(client_id="alice")
+        create(client_id="alice")
 
     assert exc.value.reason == "name_taken"
 
 
-@pytest.mark.asyncio
-async def test_create_does_not_overwrite_the_record_it_collides_with(db, billing):
+def test_create_does_not_overwrite_the_record_it_collides_with(db, billing):
     seed(db, "alice", status="active", secret_hash="argon2...")
 
     with pytest.raises(sa.ServiceAccountError):
-        await create(client_id="alice")
+        create(client_id="alice")
 
     survivor = db.collection("clients").document("alice").to_dict()
     assert survivor["secret_hash"] == "argon2..."
@@ -326,42 +316,38 @@ async def test_create_does_not_overwrite_the_record_it_collides_with(db, billing
 # Listing and lookup -------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_list_returns_the_whole_billing_account(db, members):
+def test_list_returns_the_whole_billing_account(db, members):
     """Both accounts, though only one of them was created by the caller."""
     members["alice"] = dict(MEMBERSHIP, identity="alice", role="member")
-    await create(client_id="mine")
-    await create(owner="alice", client_id="hers")
+    create(client_id="mine")
+    create(owner="alice", client_id="hers")
 
-    listed = await sa.list_service_accounts(ACCOUNT, OWNER)
+    listed = sa.list_service_accounts(ACCOUNT, OWNER)
 
     assert [account["client_id"] for account in listed] == ["hers", "mine"]
 
 
-@pytest.mark.asyncio
-async def test_list_excludes_other_billing_accounts(db, members):
+def test_list_excludes_other_billing_accounts(db, members):
     members["bob"] = {"_account_id": "acct-2", "role": "member", "identity": "bob"}
-    await create(client_id="mine")
-    await create(owner="bob", client_id="theirs")
+    create(client_id="mine")
+    create(owner="bob", client_id="theirs")
 
-    listed = await sa.list_service_accounts(ACCOUNT, OWNER)
+    listed = sa.list_service_accounts(ACCOUNT, OWNER)
 
     assert [account["client_id"] for account in listed] == ["mine"]
 
 
-@pytest.mark.asyncio
-async def test_list_ignores_non_service_accounts(db):
+def test_list_ignores_non_service_accounts(db):
     """A human account that happens to carry an `owner` field is not one."""
     seed(db, "odd-one", owner=OWNER, account_id=ACCOUNT, status="active")
-    await create(client_id="mine")
+    create(client_id="mine")
 
-    listed = await sa.list_service_accounts(ACCOUNT, OWNER)
+    listed = sa.list_service_accounts(ACCOUNT, OWNER)
 
     assert [account["client_id"] for account in listed] == ["mine"]
 
 
-@pytest.mark.asyncio
-async def test_list_still_finds_un_backfilled_records(db):
+def test_list_still_finds_un_backfilled_records(db):
     """A record written before `account_id` existed must not vanish.
 
     It matches neither `account_id ==` query, so without the creator-scoped
@@ -371,36 +357,33 @@ async def test_list_still_finds_un_backfilled_records(db):
     """
     seed(db, "legacy", type="service_account", owner=OWNER, status="active")
 
-    listed = await sa.list_service_accounts(ACCOUNT, OWNER)
+    listed = sa.list_service_accounts(ACCOUNT, OWNER)
 
     assert [account["client_id"] for account in listed] == ["legacy"]
 
 
-@pytest.mark.asyncio
-async def test_an_un_backfilled_record_whose_creator_moved_is_excluded(db, members):
+def test_an_un_backfilled_record_whose_creator_moved_is_excluded(db, members):
     """Derived scope still has to agree with the account being listed."""
     seed(db, "legacy", type="service_account", owner="bob", status="active")
     members["bob"] = {"_account_id": "acct-2", "role": "member", "identity": "bob"}
 
-    assert await sa.list_service_accounts(ACCOUNT, OWNER) == []
+    assert sa.list_service_accounts(ACCOUNT, OWNER) == []
 
 
 # Contact ------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_the_creator_is_the_initial_contact(db):
-    record = await create(client_id="scanbot")
+def test_the_creator_is_the_initial_contact(db):
+    record = create(client_id="scanbot")
 
     assert record["contact"] == OWNER
     assert record["created_by"] == OWNER
     assert record["account_id"] == ACCOUNT
 
 
-@pytest.mark.asyncio
-async def test_contact_can_be_reassigned_to_another_member(db, members):
+def test_contact_can_be_reassigned_to_another_member(db, members):
     members["alice"] = dict(MEMBERSHIP, identity="alice", role="member")
-    await create(client_id="scanbot")
+    create(client_id="scanbot")
 
     updated = sa.update_service_account("scanbot", contact="alice")
 
@@ -409,10 +392,9 @@ async def test_contact_can_be_reassigned_to_another_member(db, members):
     assert updated["created_by"] == OWNER
 
 
-@pytest.mark.asyncio
-async def test_contact_outside_the_billing_account_is_refused(db, members):
+def test_contact_outside_the_billing_account_is_refused(db, members):
     members["bob"] = {"_account_id": "acct-2", "role": "member", "identity": "bob"}
-    await create(client_id="scanbot")
+    create(client_id="scanbot")
 
     with pytest.raises(sa.ServiceAccountError) as excinfo:
         sa.update_service_account("scanbot", contact="bob")
@@ -420,31 +402,28 @@ async def test_contact_outside_the_billing_account_is_refused(db, members):
     assert excinfo.value.reason == "invalid_contact"
 
 
-@pytest.mark.asyncio
-async def test_description_can_be_cleared(db):
-    await create(client_id="scanbot", description="scan uploads")
+def test_description_can_be_cleared(db):
+    create(client_id="scanbot", description="scan uploads")
 
     assert sa.update_service_account("scanbot", description=None)["description"] is None
 
 
-@pytest.mark.asyncio
-async def test_a_departed_contact_reads_as_stale_with_admins_as_fallback(db, members):
+def test_a_departed_contact_reads_as_stale_with_admins_as_fallback(db, members):
     """The removal block is a check, not an invariant - never assume it held."""
     members["alice"] = dict(MEMBERSHIP, identity="alice", role="member")
-    await create(client_id="scanbot")
+    create(client_id="scanbot")
     sa.update_service_account("scanbot", contact="alice")
 
     del members["alice"]
-    resolved = sa.effective_contact(await sa.get_service_account("scanbot"))
+    resolved = sa.effective_contact(sa.get_service_account("scanbot"))
 
     assert resolved == {"contact": None, "stale": True, "fallback": [OWNER]}
 
 
-@pytest.mark.asyncio
-async def test_get_returns_none_for_a_human_account(db):
+def test_get_returns_none_for_a_human_account(db):
     seed(db, "alice", status="active")
 
-    assert await sa.get_service_account("alice") is None
+    assert sa.get_service_account("alice") is None
 
 
 def test_is_service_account_is_false_for_a_missing_record():
@@ -455,8 +434,7 @@ def test_is_service_account_is_false_for_a_missing_record():
 # Deletion -----------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_delete_releases_the_seat_after_the_creator_is_offboarded(db, billing, members):
+def test_delete_releases_the_seat_after_the_creator_is_offboarded(db, billing, members):
     """The regression this whole change exists to fix.
 
     The seat release used to re-derive the billing account from the creator's
@@ -465,31 +443,29 @@ async def test_delete_releases_the_seat_after_the_creator_is_offboarded(db, bill
     against its plan limit permanently - with nothing on any screen to show
     for it. Reading `account_id` off the record is what ends that.
     """
-    await create(client_id="scanbot")
+    create(client_id="scanbot")
     del members[OWNER]
 
-    assert await sa.delete_service_account("scanbot", authorization="Bearer t") is True
+    assert sa.delete_service_account("scanbot", authorization="Bearer t") is True
 
     assert [url for url, _ in billing.released] == [
         f"https://control.opteryx.app/v1/accounts/{ACCOUNT}/service-accounts/scanbot"
     ]
 
 
-@pytest.mark.asyncio
-async def test_delete_of_an_un_backfilled_record_still_falls_back_to_the_creator(db, billing):
+def test_delete_of_an_un_backfilled_record_still_falls_back_to_the_creator(db, billing):
     """Not good, but the only source an un-backfilled record has."""
     seed(db, "legacy", type="service_account", owner=OWNER, status="active")
 
-    assert await sa.delete_service_account("legacy", authorization="Bearer t") is True
+    assert sa.delete_service_account("legacy", authorization="Bearer t") is True
 
     assert [url for url, _ in billing.released] == [
         f"https://control.opteryx.app/v1/accounts/{ACCOUNT}/service-accounts/legacy"
     ]
 
 
-@pytest.mark.asyncio
-async def test_delete_removes_the_account_and_its_credentials(db):
-    await create()
+def test_delete_removes_the_account_and_its_credentials(db):
+    create()
 
     account = db.collection("clients").document("scanbot")
     credentials = account.collection("auth_tokens")
@@ -498,7 +474,7 @@ async def test_delete_removes_the_account_and_its_credentials(db):
     binding = credentials.document("cred-2")
     binding.set({"type": "github-oidc", "federation_key": "github:repository_id:1"})
 
-    assert await sa.delete_service_account("scanbot") is True
+    assert sa.delete_service_account("scanbot") is True
 
     # Credentials go with it. A freed name whose credentials outlived it would
     # hand them to whoever claimed the name next.
@@ -507,19 +483,17 @@ async def test_delete_removes_the_account_and_its_credentials(db):
     assert not binding.exists
 
 
-@pytest.mark.asyncio
-async def test_delete_refuses_a_human_account(db):
+def test_delete_refuses_a_human_account(db):
     """The endpoint is owner-authorized, but this is the last line before a
     user's own account gets deleted by a path meant for machines."""
     seed(db, "alice", status="active")
 
-    assert await sa.delete_service_account("alice") is False
+    assert sa.delete_service_account("alice") is False
     assert db.collection("clients").document("alice").exists
 
 
-@pytest.mark.asyncio
-async def test_delete_is_false_for_a_missing_account(db):
-    assert await sa.delete_service_account("nope") is False
+def test_delete_is_false_for_a_missing_account(db):
+    assert sa.delete_service_account("nope") is False
 
 
 # Billing attribution ------------------------------------------------------
