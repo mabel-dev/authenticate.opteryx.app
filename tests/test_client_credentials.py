@@ -79,8 +79,7 @@ def mock_firestore():
     return MockFirestoreClient()
 
 
-@pytest.mark.asyncio
-async def test_create_credential_success(mock_firestore, monkeypatch):
+def test_create_credential_success(mock_firestore, monkeypatch):
     """Test creating a new PAT credential."""
     from app.client_credentials import create_credential
 
@@ -90,7 +89,7 @@ async def test_create_credential_success(mock_firestore, monkeypatch):
     credential_type = "test_credential"
     expires_in_days = 30
 
-    cred_id, secret, metadata = await create_credential(
+    cred_id, secret, metadata = create_credential(
         client_id=client_id, credential_type=credential_type, expires_in_days=expires_in_days
     )
 
@@ -102,8 +101,7 @@ async def test_create_credential_success(mock_firestore, monkeypatch):
     assert metadata["type"] == credential_type
 
 
-@pytest.mark.asyncio
-async def test_create_credential_with_max_expiry(mock_firestore, monkeypatch):
+def test_create_credential_with_max_expiry(mock_firestore, monkeypatch):
     """Test that credentials cannot exceed 365-day max expiry."""
     from app.client_credentials import create_credential
 
@@ -114,21 +112,20 @@ async def test_create_credential_with_max_expiry(mock_firestore, monkeypatch):
 
     # Try to create with >365 days - should raise error
     with pytest.raises(ValueError, match="cannot exceed"):
-        await create_credential(
+        create_credential(
             client_id=client_id,
             credential_type=credential_type,
             expires_in_days=400,
         )
 
 
-@pytest.mark.asyncio
-async def test_create_credential_one_year(mock_firestore, monkeypatch):
+def test_create_credential_one_year(mock_firestore, monkeypatch):
     """Test that a 1-year (365-day) credential is allowed."""
     from app.client_credentials import create_credential
 
     monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
-    cred_id, secret, metadata = await create_credential(
+    cred_id, secret, metadata = create_credential(
         client_id="test_client",
         credential_type="test_credential",
         expires_in_days=365,
@@ -140,14 +137,13 @@ async def test_create_credential_one_year(mock_firestore, monkeypatch):
     assert abs((metadata["expires_at"] - expected_expiry).total_seconds()) < 5
 
 
-@pytest.mark.asyncio
-async def test_create_credential_never_expires(mock_firestore, monkeypatch):
+def test_create_credential_never_expires(mock_firestore, monkeypatch):
     """Test that expires_in_days=None creates a credential with no expiry."""
     from app.client_credentials import create_credential
 
     monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
 
-    cred_id, secret, metadata = await create_credential(
+    cred_id, secret, metadata = create_credential(
         client_id="test_client",
         credential_type="test_credential",
         expires_in_days=None,
@@ -158,8 +154,7 @@ async def test_create_credential_never_expires(mock_firestore, monkeypatch):
     assert metadata["expires_at"] is None
 
 
-@pytest.mark.asyncio
-async def test_create_credential_interactive_type(mock_firestore, monkeypatch):
+def test_create_credential_interactive_type(mock_firestore, monkeypatch):
     """Test creating an interactive credential."""
     from app.client_credentials import create_credential
 
@@ -168,7 +163,7 @@ async def test_create_credential_interactive_type(mock_firestore, monkeypatch):
     client_id = "test_client"
 
     # Create interactive credential (generates UUID)
-    cred_id, secret, metadata = await create_credential(
+    cred_id, secret, metadata = create_credential(
         client_id=client_id, credential_type="interactive", expires_in_days=30
     )
 
@@ -178,8 +173,7 @@ async def test_create_credential_interactive_type(mock_firestore, monkeypatch):
     assert metadata["type"] == "interactive"
 
 
-@pytest.mark.asyncio
-async def test_verify_credential_success(mock_firestore, monkeypatch):
+def test_verify_credential_success(mock_firestore, monkeypatch):
     """Test successful credential verification."""
     from app.client_credentials import verify_credential
     from argon2 import PasswordHasher
@@ -231,14 +225,13 @@ async def test_verify_credential_success(mock_firestore, monkeypatch):
     monkeypatch.setattr(mock_firestore, "collection", patched_collection)
 
     # Verify credential
-    result = await verify_credential(client_id=client_id, cred_id=cred_id, secret=secret)
+    result = verify_credential(client_id=client_id, cred_id=cred_id, secret=secret)
 
     assert result is not None  # Returns metadata dict if valid
     assert result.get("type") == "test"
 
 
-@pytest.mark.asyncio
-async def test_verify_credential_wrong_secret(mock_firestore, monkeypatch):
+def test_verify_credential_wrong_secret(mock_firestore, monkeypatch):
     """Test credential verification fails with wrong secret."""
     from app.client_credentials import verify_credential
     from argon2 import PasswordHasher
@@ -289,13 +282,12 @@ async def test_verify_credential_wrong_secret(mock_firestore, monkeypatch):
     monkeypatch.setattr(mock_firestore, "collection", patched_collection)
 
     # Verify with wrong secret - should fail
-    result = await verify_credential(client_id=client_id, cred_id=cred_id, secret=wrong_secret)
+    result = verify_credential(client_id=client_id, cred_id=cred_id, secret=wrong_secret)
 
     assert result is None  # Returns None if invalid
 
 
-@pytest.mark.asyncio
-async def test_verify_credential_expired(mock_firestore, monkeypatch):
+def test_verify_credential_expired(mock_firestore, monkeypatch):
     """Test that expired credentials are rejected."""
     from app.client_credentials import verify_credential
     from argon2 import PasswordHasher
@@ -346,13 +338,12 @@ async def test_verify_credential_expired(mock_firestore, monkeypatch):
     monkeypatch.setattr(mock_firestore, "collection", patched_collection)
 
     # Verify expired credential - should fail
-    result = await verify_credential(client_id=client_id, cred_id=cred_id, secret=secret)
+    result = verify_credential(client_id=client_id, cred_id=cred_id, secret=secret)
 
     assert result is None  # Returns None if expired
 
 
-@pytest.mark.asyncio
-async def test_list_credentials(mock_firestore, monkeypatch):
+def test_list_credentials(mock_firestore, monkeypatch):
     """Test listing credentials without exposing secrets."""
     from app.client_credentials import list_credentials
     from argon2 import PasswordHasher
@@ -406,7 +397,7 @@ async def test_list_credentials(mock_firestore, monkeypatch):
     monkeypatch.setattr(mock_firestore, "collection", patched_collection)
 
     # List credentials
-    credentials = await list_credentials(client_id=client_id)
+    credentials = list_credentials(client_id=client_id)
 
     assert len(credentials) == 2
 
@@ -420,8 +411,7 @@ async def test_list_credentials(mock_firestore, monkeypatch):
         assert "scopes" in cred
 
 
-@pytest.mark.asyncio
-async def test_revoke_credential(mock_firestore, monkeypatch):
+def test_revoke_credential(mock_firestore, monkeypatch):
     """Test credential revocation (deletion)."""
     from app.client_credentials import revoke_credential
     from argon2 import PasswordHasher
@@ -463,7 +453,7 @@ async def test_revoke_credential(mock_firestore, monkeypatch):
     assert credentials_collection._docs[cred_id]._exists
 
     # Revoke credential
-    result = await revoke_credential(client_id=client_id, cred_id=cred_id)
+    result = revoke_credential(client_id=client_id, cred_id=cred_id)
 
     # Verify credential deleted
     assert result is True

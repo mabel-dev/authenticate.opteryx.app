@@ -29,7 +29,7 @@ def test_token_updates_last_authenticated(monkeypatch):
     )
 
     # No stored PAT matches, so the route falls through to the legacy record.
-    async def _no_pat(cid, secret):
+    def _no_pat(cid, secret):
         return None
 
     patch_core_symbol(monkeypatch, "verify_any_credential", _no_pat)

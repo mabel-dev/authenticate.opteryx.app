@@ -126,7 +126,7 @@ def accounts(monkeypatch, members):
 
     store = {}
 
-    async def fake_create(owner, client_id, description=None, authorization=None):
+    def fake_create(owner, client_id, description=None, authorization=None):
         if client_id in store:
             raise service_accounts.ServiceAccountError(
                 "name_taken", f"'{client_id}' is not available"
@@ -139,14 +139,14 @@ def accounts(monkeypatch, members):
         )
         return {"client_id": client_id, **store[client_id]}
 
-    async def fake_list(account_id, created_by=None):
+    def fake_list(account_id, created_by=None):
         return [
             {"client_id": cid, **data}
             for cid, data in sorted(store.items())
             if data.get("account_id") == account_id
         ]
 
-    async def fake_delete(client_id, authorization=None):
+    def fake_delete(client_id, authorization=None):
         return store.pop(client_id, None) is not None
 
     def fake_update(client_id, **kwargs):
@@ -214,7 +214,7 @@ def test_create_records_the_caller_as_creator_and_contact(client, accounts, monk
 def test_create_without_billing_is_payment_required(client, accounts, monkeypatch):
     from app import service_accounts
 
-    async def no_billing(owner, client_id, description=None, authorization=None):
+    def no_billing(owner, client_id, description=None, authorization=None):
         raise service_accounts.ServiceAccountError(
             "billing_required", "service accounts require an active billing account"
         )
@@ -450,7 +450,7 @@ def test_owner_may_register_a_federated_credential_on_their_account(client, acco
 
     accounts["scanbot"] = {"type": "service_account", "owner": OWNER, "status": "active"}
 
-    async def fake_register(**kwargs):
+    def fake_register(**kwargs):
         return "cred-1", {
             "provider": kwargs["provider_name"],
             "subject": kwargs["subject"],
@@ -476,7 +476,7 @@ def test_owner_may_create_a_pat_on_their_account(client, accounts, monkeypatch):
 
     accounts["scanbot"] = {"type": "service_account", "owner": OWNER, "status": "active"}
 
-    async def fake_create(**kwargs):
+    def fake_create(**kwargs):
         return "cred-1", "opt_secret_01", {"type": kwargs["credential_type"]}
 
     monkeypatch.setattr(client_credentials, "create_credential", fake_create)
@@ -522,7 +522,7 @@ def test_a_plan_with_no_room_is_payment_required(client, accounts, monkeypatch):
     """402, not 403: the caller is permitted, the plan is what refuses."""
     from app import service_accounts
 
-    async def no_room(owner, client_id, description=None, authorization=None):
+    def no_room(owner, client_id, description=None, authorization=None):
         raise service_accounts.ServiceAccountError(
             "plan_limit", "this plan allows 5 service accounts"
         )
@@ -542,7 +542,7 @@ def test_an_unreachable_billing_service_is_service_unavailable(client, accounts,
     """503, not 500 - nothing is broken and retrying is the right move."""
     from app import service_accounts
 
-    async def unavailable(owner, client_id, description=None, authorization=None):
+    def unavailable(owner, client_id, description=None, authorization=None):
         raise service_accounts.ServiceAccountError(
             "billing_unavailable", "could not reach the billing service; try again in a moment"
         )

@@ -54,7 +54,6 @@ Note: requires GOOGLE_APPLICATION_CREDENTIALS or being on GCP with proper IAM.
 """
 
 import argparse
-import asyncio
 import os
 import sys
 
@@ -204,18 +203,16 @@ def main():
     provider, subject, label, constraints = resolve(args, parser)
 
     try:
-        cred_id, metadata = asyncio.run(
-            federated_credentials.register_credential(
-                client_id=args.client_id,
-                provider_name=provider,
-                subject=subject,
-                label=label,
-                constraints=constraints,
-                audience=args.audience,
-                expires_in_days=args.expires_in_days,
-                scopes=args.scope,
-                permissions=args.permission,
-            )
+        cred_id, metadata = federated_credentials.register_credential(
+            client_id=args.client_id,
+            provider_name=provider,
+            subject=subject,
+            label=label,
+            constraints=constraints,
+            audience=args.audience,
+            expires_in_days=args.expires_in_days,
+            scopes=args.scope,
+            permissions=args.permission,
         )
     except ValueError as exc:
         raise SystemExit(f"error: {exc}")

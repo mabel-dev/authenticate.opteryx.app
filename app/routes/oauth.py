@@ -178,7 +178,7 @@ def authorize(
         description="Exchanges an authorization code or refresh token for a new access token in the OAuth 2.0 flow.",
     ),
 )
-async def oauth_token(
+def oauth_token(
     request: Request,
     response: Response,
     grant_type: str = Form(...),
@@ -380,7 +380,7 @@ async def oauth_token(
 
         # Create oauth refresh token via helper (persisted to oauth_refresh_tokens)
         now = datetime.now(timezone.utc)
-        refresh_token, refresh_expires = await create_oauth_refresh_token(
+        refresh_token, refresh_expires = create_oauth_refresh_token(
             sub=sub, client_id=data.get("client_id"), scope=data.get("scope", ""), now=now
         )
 
@@ -558,7 +558,7 @@ def userinfo(authorization: Optional[str] = Header(None)):
         description="Clears service cookies and revokes the refresh token when one is present.",
     ),
 )
-async def logout(request: Request, next: Optional[str] = None):
+def logout(request: Request, next: Optional[str] = None):
     """Logout: revoke refresh token (if present), clear cookies, and redirect.
 
     Looks for refresh token in the `opteryx_refresh` cookie or `token` query param.
@@ -578,7 +578,7 @@ async def logout(request: Request, next: Optional[str] = None):
                 jti = payload.get("jti")
                 if username and jti:
                     try:
-                        await revoke_refresh_token(username, jti)
+                        revoke_refresh_token(username, jti)
                         logger.info(f"logout: revoked refresh token jti={jti} for user={username}")
                         emit_sign_out(username, sessions_revoked=1)
                     except Exception:

@@ -15,6 +15,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
+from starlette.concurrency import run_in_threadpool
 from httpx_oauth.clients.github import GitHubOAuth2
 from httpx_oauth.clients.google import GoogleOAuth2
 
@@ -57,7 +58,7 @@ def _remember_me_from_state(state: Optional[str]) -> bool:
 router = APIRouter(tags=["OAuth Sign-In"])
 
 
-async def _google_client() -> GoogleOAuth2:
+def _google_client() -> GoogleOAuth2:
     client_id = secret_store.get_secret_value("google-oauth-client-id")
     client_secret = secret_store.get_secret_value("google-oauth-client-secret")
     if not client_id or not client_secret:
@@ -65,7 +66,7 @@ async def _google_client() -> GoogleOAuth2:
     return GoogleOAuth2(client_id, client_secret, scopes=["openid", "email", "profile"])
 
 
-async def _github_client() -> GitHubOAuth2:
+def _github_client() -> GitHubOAuth2:
     client_id = secret_store.get_secret_value("github-oauth-client-id")
     client_secret = secret_store.get_secret_value("github-oauth-client-secret")
     if not client_id or not client_secret:
@@ -109,18 +110,29 @@ async def google_callback(
     set_cookie: bool = Query(False),
     client: GoogleOAuth2 = Depends(_google_client),
 ):
-    from google.cloud import firestore as _firestore
-
-    from app.auth.refresh_tokens import create_refresh_token
-    from app.core import _get_accounts_firestore_client
-    from app.core import create_access_token
-
     # Always use the production redirect_uri, not request.base_url
     redirect_uri = "https://authenticate.opteryx.app/auth/google/callback"
     token = await client.get_access_token(code, redirect_uri=redirect_uri)
     account_id, email = await client.get_id_email(token["access_token"])
     if not account_id or not email:
         raise HTTPException(status_code=400, detail="unable to fetch google profile")
+
+    # Everything after the provider round-trips is synchronous - Firestore
+    # lookups, key loading, signing - so it runs on the threadpool instead of
+    # stalling every other request on this instance's event loop.
+    return await run_in_threadpool(
+        _complete_google_sign_in, request, account_id, email, state, set_cookie
+    )
+
+
+def _complete_google_sign_in(
+    request: Request, account_id: str, email: str, state: Optional[str], set_cookie: bool
+):
+    from google.cloud import firestore as _firestore
+
+    from app.auth.refresh_tokens import create_refresh_token
+    from app.core import _get_accounts_firestore_client
+    from app.core import create_access_token
 
     # Look up identity in Firestore to find the client
     db = _get_accounts_firestore_client()
@@ -219,7 +231,7 @@ async def google_callback(
     access_token, _ = create_access_token(client_id, base_url, include_wildcard=True)
 
     # Create refresh token
-    refresh_token_jwt, refresh_expires_in = await create_refresh_token(
+    refresh_token_jwt, refresh_expires_in = create_refresh_token(
         username=client_id,  # Using client_id as username for now
         idp="google",
         device_metadata={
@@ -314,17 +326,28 @@ async def github_callback(
     set_cookie: bool = Query(False),
     client: GitHubOAuth2 = Depends(_github_client),
 ):
-    from google.cloud import firestore as _firestore
-
-    from app.auth.refresh_tokens import create_refresh_token
-    from app.core import _get_accounts_firestore_client
-    from app.core import create_access_token
-
     redirect_uri = "https://authenticate.opteryx.app/auth/github/callback"
     token = await client.get_access_token(code, redirect_uri=redirect_uri)
     account_id, email = await client.get_id_email(token["access_token"])
     if not account_id or not email:
         raise HTTPException(status_code=400, detail="unable to fetch github profile")
+
+    # Everything after the provider round-trips is synchronous - Firestore
+    # lookups, key loading, signing - so it runs on the threadpool instead of
+    # stalling every other request on this instance's event loop.
+    return await run_in_threadpool(
+        _complete_github_sign_in, request, account_id, email, state, set_cookie
+    )
+
+
+def _complete_github_sign_in(
+    request: Request, account_id: str, email: str, state: Optional[str], set_cookie: bool
+):
+    from google.cloud import firestore as _firestore
+
+    from app.auth.refresh_tokens import create_refresh_token
+    from app.core import _get_accounts_firestore_client
+    from app.core import create_access_token
 
     # Look up identity in Firestore
     db = _get_accounts_firestore_client()
@@ -416,7 +439,7 @@ async def github_callback(
     access_token, _ = create_access_token(client_id, base_url, include_wildcard=True)
 
     # Create refresh token
-    refresh_token_jwt, refresh_expires_in = await create_refresh_token(
+    refresh_token_jwt, refresh_expires_in = create_refresh_token(
         username=client_id,
         idp="github",
         device_metadata={
@@ -547,7 +570,7 @@ def microsoft_authorize(
         description="Internal callback used after Microsoft authentication to mint Opteryx tokens or route new users to registration.",
     ),
 )
-async def microsoft_callback(
+def microsoft_callback(
     code: Optional[str] = None,
     state: Optional[str] = None,
     request: Request = None,
@@ -850,7 +873,7 @@ async def microsoft_callback(
     )
 
     # Mint refresh token for this authenticated user
-    refresh_token_jwt, refresh_expires_in = await create_refresh_token(
+    refresh_token_jwt, refresh_expires_in = create_refresh_token(
         username=client_id_found,
         idp="microsoft",
         device_metadata={

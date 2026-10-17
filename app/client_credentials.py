@@ -35,7 +35,7 @@ def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
-async def create_credential(
+def create_credential(
     client_id: str,
     credential_type: str = "interactive",
     expires_in_days: Optional[int] = 90,
@@ -96,7 +96,7 @@ async def create_credential(
     return cred_id, secret, metadata
 
 
-async def verify_credential(
+def verify_credential(
     client_id: str,
     cred_id: str,
     secret: str,
@@ -146,7 +146,7 @@ async def verify_credential(
     return data
 
 
-async def verify_any_credential(
+def verify_any_credential(
     client_id: str,
     secret: str,
 ) -> Optional[dict]:
@@ -195,7 +195,7 @@ async def verify_any_credential(
     return None
 
 
-async def list_credentials(client_id: str) -> list[dict]:
+def list_credentials(client_id: str) -> list[dict]:
     """List all active credentials for a client (without secrets).
 
     Args:
@@ -238,7 +238,7 @@ async def list_credentials(client_id: str) -> list[dict]:
     return credentials
 
 
-async def revoke_credential(client_id: str, cred_id: str) -> bool:
+def revoke_credential(client_id: str, cred_id: str) -> bool:
     """Revoke a credential by deleting its document.
 
     Args:
@@ -259,7 +259,7 @@ async def revoke_credential(client_id: str, cred_id: str) -> bool:
     return True
 
 
-async def cleanup_expired_credentials(client_id: str) -> int:
+def cleanup_expired_credentials(client_id: str) -> int:
     """Delete all expired credentials for a client (housekeeping).
 
     Args:

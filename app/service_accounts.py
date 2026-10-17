@@ -284,7 +284,7 @@ def release_billing_seat(account_id: str, client_id: str, authorization: str) ->
         )
 
 
-async def create_service_account(
+def create_service_account(
     owner: str,
     client_id: str,
     description: Optional[str] = None,
@@ -424,7 +424,7 @@ def list_service_accounts_sync(db, account_id: str, created_by: Optional[str] = 
     return sorted(found.values(), key=lambda row: row["client_id"])
 
 
-async def list_service_accounts(account_id: str, created_by: Optional[str] = None) -> list[dict]:
+def list_service_accounts(account_id: str, created_by: Optional[str] = None) -> list[dict]:
     """Every service account belonging to `account_id`."""
     return list_service_accounts_sync(_get_accounts_firestore_client(), account_id, created_by)
 
@@ -499,7 +499,7 @@ def update_service_account(
     return _summarize(client_id, data)
 
 
-async def get_service_account(client_id: str) -> Optional[dict]:
+def get_service_account(client_id: str) -> Optional[dict]:
     """The service account `client_id`, or None if there isn't one."""
     db = _get_accounts_firestore_client()
     doc = client_ref(db, client_id).get()
@@ -513,7 +513,7 @@ async def get_service_account(client_id: str) -> Optional[dict]:
     return {"client_id": client_id, **data}
 
 
-async def delete_service_account(client_id: str, authorization: Optional[str] = None) -> bool:
+def delete_service_account(client_id: str, authorization: Optional[str] = None) -> bool:
     """Delete a service account and every credential attached to it.
 
     The credentials go first. A client record with orphaned credentials under

@@ -68,7 +68,7 @@ def test_token_endpoint_refresh_grant(mock_keys, monkeypatch, signing_keypair):
     }
     new_access_token = jwt.encode(new_access_payload, priv, algorithm="RS256", headers={"kid": kid})
 
-    async def mock_rotate(refresh_token):
+    def mock_rotate(refresh_token):
         # rotate_refresh_token returns (new_refresh_token, user_data); the
         # route mints the access token itself from the username it finds here.
         return new_refresh_token, {"username": username, "idp": "google"}
@@ -130,7 +130,7 @@ def test_token_endpoint_invalid_refresh_token(mock_keys, monkeypatch, signing_ke
     priv, pub, kid = mock_keys
 
     # Mock rotate function to raise error
-    async def mock_rotate_error(refresh_token):
+    def mock_rotate_error(refresh_token):
         raise HTTPException(status_code=401, detail="Invalid refresh token")
 
     monkeypatch.setattr(refresh_tokens, "rotate_refresh_token", mock_rotate_error)
@@ -153,8 +153,8 @@ def test_token_endpoint_client_credentials_with_pat(mock_keys, monkeypatch, sign
     client_id = "test_client"
     client_secret = "test_secret_1234567890abcdef"
 
-    # The route calls `verify_any_credential` (async), not `verify_credential`.
-    async def _verify_ok(cid, secret):
+    # The route calls `verify_any_credential`, not `verify_credential`.
+    def _verify_ok(cid, secret):
         return {"client_id": cid, "credential_id": "cred-1"}
 
     patch_core_symbol(monkeypatch, "verify_any_credential", _verify_ok)
@@ -194,7 +194,7 @@ def test_token_endpoint_client_credentials_fallback(mock_keys, monkeypatch, sign
     client_secret = "test_secret"
 
     # No PAT matches, so the route falls through to the legacy client record.
-    async def _verify_none(cid, secret):
+    def _verify_none(cid, secret):
         return None
 
     patch_core_symbol(monkeypatch, "verify_any_credential", _verify_none)

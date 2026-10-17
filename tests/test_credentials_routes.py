@@ -70,7 +70,7 @@ def test_create_credential_rejects_other_users_token(client, monkeypatch):
 def test_create_credential_succeeds_for_own_client_id(client, monkeypatch):
     from app import client_credentials
 
-    async def fake_create_credential(**kwargs):
+    def fake_create_credential(**kwargs):
         return "cred-id", "opt_secret_01", {"type": kwargs["credential_type"]}
 
     monkeypatch.setattr(client_credentials, "create_credential", fake_create_credential)
@@ -87,7 +87,7 @@ def test_create_credential_succeeds_for_own_client_id(client, monkeypatch):
 def test_create_credential_succeeds_with_admin_token(client, monkeypatch):
     from app import client_credentials
 
-    async def fake_create_credential(**kwargs):
+    def fake_create_credential(**kwargs):
         return "cred-id", "opt_secret_01", {"type": kwargs["credential_type"]}
 
     monkeypatch.setattr(client_credentials, "create_credential", fake_create_credential)
@@ -117,7 +117,7 @@ def test_list_credentials_requires_auth(client):
 def test_list_credentials_succeeds_for_own_client_id(client, monkeypatch):
     from app import client_credentials
 
-    async def fake_list_credentials(client_id):
+    def fake_list_credentials(client_id):
         return []
 
     monkeypatch.setattr(client_credentials, "list_credentials", fake_list_credentials)
@@ -167,7 +167,7 @@ def test_register_federated_credential_succeeds_for_own_client_id(client, monkey
 
     captured = {}
 
-    async def fake_register(**kwargs):
+    def fake_register(**kwargs):
         captured.update(kwargs)
         return "cred-id", {
             "provider": kwargs["provider_name"],
@@ -206,7 +206,7 @@ def test_register_federated_credential_succeeds_for_own_client_id(client, monkey
 def test_register_federated_credential_rejects_a_repository_name(client, monkeypatch):
     from app import federated_credentials
 
-    async def fake_register(**kwargs):
+    def fake_register(**kwargs):
         raise ValueError("subject must be the numeric GitHub repository id")
 
     monkeypatch.setattr(federated_credentials, "register_credential", fake_register)
@@ -224,7 +224,7 @@ def test_register_federated_credential_rejects_a_repository_name(client, monkeyp
 def test_admin_token_may_register_for_any_client(client, monkeypatch):
     from app import federated_credentials
 
-    async def fake_register(**kwargs):
+    def fake_register(**kwargs):
         return "cred-id", {
             "provider": kwargs["provider_name"],
             "subject": kwargs["subject"],

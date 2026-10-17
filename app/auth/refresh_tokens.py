@@ -41,7 +41,7 @@ def _expiry(remember_me: bool = False) -> datetime.datetime:
     return _now() + datetime.timedelta(hours=REFRESH_TTL_HOURS)
 
 
-async def create_refresh_token(
+def create_refresh_token(
     username: str,
     idp: str = "credentials",
     device_metadata: Optional[dict] = None,
@@ -99,7 +99,7 @@ async def create_refresh_token(
     return token, expires_in
 
 
-async def create_oauth_refresh_token(
+def create_oauth_refresh_token(
     sub: str, client_id: str, scope: str, now: Optional[datetime.datetime] = None
 ) -> tuple[str, datetime.datetime]:
     """Create an OAuth-style refresh token (opaque) and persist to `oauth_refresh_tokens`.
@@ -131,7 +131,7 @@ async def create_oauth_refresh_token(
     return refresh_token, expires
 
 
-async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
+def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     """Exchange a refresh token for a new one (atomic rotation with sequence check).
 
     Args:
@@ -250,7 +250,7 @@ async def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
     return new_token, user_data
 
 
-async def revoke_refresh_token(username: str, jti: str) -> None:
+def revoke_refresh_token(username: str, jti: str) -> None:
     """Revoke a specific refresh token by deleting its document.
 
     Args:
@@ -278,7 +278,7 @@ def _revoke_all_user_tokens(username: str) -> None:
     batch.commit()
 
 
-async def list_user_refresh_tokens(username: str) -> list[dict]:
+def list_user_refresh_tokens(username: str) -> list[dict]:
     """List all active refresh tokens for a user (admin/debugging).
 
     Args:
