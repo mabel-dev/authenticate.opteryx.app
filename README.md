@@ -944,6 +944,10 @@ Handles the callback from GitHub. If the user is registered, issues access and r
 
 Handles the callback from Microsoft. If the user is registered, issues access and refresh tokens. If not registered, redirects to `https://register.opteryx.app/oauth-register` with email, provider, and account_id query parameters.
 
+**Which Microsoft accounts can sign in** is set by the `microsoft-oauth-tenant-id` secret (or `MICROSOFT_TENANT`): a tenant GUID (that organisation only), `organizations` (any work/school account), `common` (work/school plus personal), or `consumers` (personal only). Defaults to `common`. The app registration's supported account types must be at least as broad.
+
+The returned id_token is checked for consistency (issuer must be `https://login.microsoftonline.com/<its own tid>/v2.0`, audience must be this app, tenant must satisfy the setting above). Registered users are matched on the Microsoft object ID (`account_id`), never on email: in a multi-tenant deployment `mail` is set by the user's own tenant administrator and is not verified. To carry over identities registered before multi-tenant sign-in whose `account_id` doesn't match, set `MICROSOFT_EMAIL_MATCH_TENANTS` to a comma-separated list of tenant IDs you control; email matching is then allowed for sign-ins from those tenants only.
+
 **Note:** For unregistered users, all OAuth callbacks redirect to the registration service with:
 - `email` — User's email from the identity provider
 - `provider` — Identity provider name ("google", "github", "microsoft")

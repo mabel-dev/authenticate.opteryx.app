@@ -505,6 +505,116 @@ def _complete_github_sign_in(
 # Microsoft OAuth endpoints
 # ============================================================================
 
+# Entra tenant IDs / endpoint aliases. Which accounts may sign in is decided by
+# the `microsoft-oauth-tenant-id` secret (see app/secrets.py):
+#   <tenant GUID> - single tenant: only that organisation
+#   organizations - any work or school account (multi-tenant registration)
+#   common        - work/school accounts and personal Microsoft accounts
+#   consumers     - personal Microsoft accounts only
+_MICROSOFT_PERSONAL_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad"
+_MICROSOFT_TENANT_ALIASES = {"common", "organizations", "consumers"}
+
+
+def _decode_microsoft_id_token(id_token: Optional[str]) -> dict:
+    """Return the claims of an id_token, or {} if it is absent or not a JWT.
+
+    The signature is deliberately not verified: the token is only ever read from
+    the response to our own authorization-code redemption (TLS, client secret),
+    which OpenID Connect Core 3.1.3.7 accepts as authentication of the issuer.
+    The claims are still checked for consistency by `_check_microsoft_claims`.
+    """
+    import base64
+    import json
+
+    if not id_token or not isinstance(id_token, str):
+        return {}
+    parts = id_token.split(".")
+    if len(parts) < 2:
+        return {}
+    payload = parts[1]
+    payload += "=" * (-len(payload) % 4)
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(payload.encode()))
+    except Exception:
+        return {}
+    return claims if isinstance(claims, dict) else {}
+
+
+def _check_microsoft_claims(claims: dict, client_id: str) -> Optional[str]:
+    """Validate id_token claims against the configured tenant policy.
+
+    Returns the user's tenant ID (lower-cased) when the token carries one.
+    Raises 403 when the token is not acceptable for this deployment.
+
+    With a multi-tenant registration (`organizations` / `common`) the issuer is
+    `https://login.microsoftonline.com/<the user's own tenant>/v2.0`, so it can
+    not be compared with a fixed value: it must be the template filled in with
+    the token's own `tid`. A single-tenant registration additionally pins `tid`.
+    """
+    if not claims:
+        return None
+
+    from opteryx_shared_services.logging import get_logger
+
+    logger = get_logger()
+
+    tid = claims.get("tid")
+    tid = tid.lower() if isinstance(tid, str) and tid else None
+
+    iss = claims.get("iss")
+    if iss is not None and tid is not None:
+        if iss != f"https://login.microsoftonline.com/{tid}/v2.0":
+            logger.error("Rejecting Microsoft sign-in: issuer %r does not match tid %r", iss, tid)
+            raise HTTPException(status_code=403, detail="Microsoft sign-in rejected")
+
+    aud = claims.get("aud")
+    if aud is not None and aud != client_id:
+        logger.error("Rejecting Microsoft sign-in: audience mismatch")
+        raise HTTPException(status_code=403, detail="Microsoft sign-in rejected")
+
+    configured = (microsoft_secrets.get_microsoft_tenant() or "common").strip().lower()
+    if configured not in _MICROSOFT_TENANT_ALIASES:
+        # Single tenant: only users of that tenant.
+        if tid != configured:
+            logger.error("Rejecting Microsoft sign-in: tenant %r is not %r", tid, configured)
+            raise HTTPException(status_code=403, detail="Microsoft sign-in rejected")
+    elif configured == "organizations" and tid == _MICROSOFT_PERSONAL_TENANT_ID:
+        raise HTTPException(
+            status_code=403, detail="Personal Microsoft accounts are not supported here"
+        )
+    elif configured == "consumers" and tid != _MICROSOFT_PERSONAL_TENANT_ID:
+        raise HTTPException(status_code=403, detail="Microsoft sign-in rejected")
+
+    return tid
+
+
+def _legacy_email_tenants() -> set[str]:
+    """Tenants whose users may still be matched to a stored identity by email.
+
+    Empty by default. A Microsoft `mail` / `otherMails` value is editable by the
+    administrator of the user's tenant and is not verified, so in a multi-tenant
+    deployment it must never be an identity key: any tenant admin could claim any
+    address. The stable key is the object ID (stored as `account_id`). This list
+    exists only to carry over identities recorded before multi-tenant sign-in
+    whose `account_id` does not match, and should name tenants you control.
+    """
+    raw = get_config("MICROSOFT_EMAIL_MATCH_TENANTS", "") or ""
+    return {t.strip().lower() for t in raw.split(",") if t.strip()}
+
+
+def _find_microsoft_identity(db, field: str, value: str):
+    """Return (client_doc, identity_doc) for a stored Microsoft identity, or None."""
+    for client_doc in clients_ref(db).stream():
+        identities_ref = client_doc.reference.collection(IDENTITIES)
+        for identity_doc in (
+            identities_ref.where(field, "==", value).where("provider", "==", "microsoft").stream()
+        ):
+            identity_data = identity_doc.to_dict()
+            if identity_data.get(field) == value and identity_data.get("provider") == "microsoft":
+                return client_doc, identity_doc
+    return None
+
+
 
 @router.get(
     "/auth/microsoft/authorize",
@@ -711,31 +821,24 @@ def microsoft_callback(
         except requests.RequestException as exc:  # pragma: no cover - network error
             logger.error("Failed to fetch Microsoft profile: %s", exc)
 
-    # If we couldn't fetch a profile, try to decode id_token (unverified) as a fallback
+    # Check the id_token (when present) against the tenant policy before trusting
+    # anything else. `tid` is also what scopes the legacy email match below.
+    claims = _decode_microsoft_id_token(id_token)
+    tenant_id = _check_microsoft_claims(claims, client_id)
+
+    # If we couldn't fetch a profile, fall back to the id_token claims
     account_id = None
     email = None
-    if not profile and id_token:
-        try:
-            import base64
-            import json
-
-            parts = id_token.split(".")
-            if len(parts) >= 2:
-                payload = parts[1]
-                # Add padding if necessary
-                rem = len(payload) % 4
-                if rem:
-                    payload += "=" * (4 - rem)
-                claims = json.loads(base64.urlsafe_b64decode(payload.encode()))
-                account_id = claims.get("sub")
-                email = claims.get("email") or claims.get("preferred_username") or claims.get("upn")
-                logger.info(
-                    "Using id_token claims as fallback for Microsoft profile (sub=%s, email=%s)",
-                    account_id,
-                    email,
-                )
-        except Exception as exc:
-            logger.error("Failed to decode id_token for profile fallback: %s", exc)
+    if not profile and claims:
+        # `oid` is the same value Graph returns as `id`; `sub` is pairwise per
+        # application so would never match an identity registered via Graph.
+        account_id = claims.get("oid") or claims.get("sub")
+        email = claims.get("email") or claims.get("preferred_username") or claims.get("upn")
+        logger.info(
+            "Using id_token claims as fallback for Microsoft profile (sub=%s, email=%s)",
+            account_id,
+            email,
+        )
 
     # If profile was fetched, prefer it
     if profile:
@@ -770,6 +873,13 @@ def microsoft_callback(
     if not account_id or not email:
         raise HTTPException(status_code=400, detail="unable to fetch microsoft profile")
 
+    # The Graph profile and the id_token describe the same sign-in; if both name
+    # an object ID they must agree.
+    token_oid = claims.get("oid")
+    if profile and token_oid and token_oid != account_id:
+        logger.error("Rejecting Microsoft sign-in: Graph id and id_token oid differ")
+        raise HTTPException(status_code=403, detail="Microsoft sign-in rejected")
+
     # Look up identity in Firestore to find the client
     from google.cloud import firestore as _firestore
 
@@ -779,32 +889,29 @@ def microsoft_callback(
 
     db = _get_accounts_firestore_client()
 
-    client_records = clients_ref(db)
     client_id_found = None
 
-    for client_doc in client_records.stream():
-        identities_ref = client_doc.reference.collection(IDENTITIES)
-        for identity_doc in (
-            identities_ref.where("email", "==", email).where("provider", "==", "microsoft").stream()
-        ):
-            identity_data = identity_doc.to_dict()
-            if identity_data.get("email") == email and identity_data.get("provider") == "microsoft":
-                client_id_found = client_doc.id
+    # Match on the immutable object ID. Email is only consulted for tenants the
+    # operator has listed as trusted (see `_legacy_email_tenants`).
+    found = _find_microsoft_identity(db, "account_id", str(account_id))
+    if not found and tenant_id and tenant_id in _legacy_email_tenants():
+        found = _find_microsoft_identity(db, "email", email)
 
-                # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
-                ts = _firestore.SERVER_TIMESTAMP
-                try:
-                    identity_doc.reference.update({"last_authenticated_at": ts})
-                    # Also update the root client document timestamp
-                    try:
-                        client_doc.reference.update({"last_authenticated_at": ts})
-                    except Exception:
-                        pass
-                except Exception:
-                    pass
-                break
-        if client_id_found:
-            break
+    if found:
+        client_doc, identity_doc = found
+        client_id_found = client_doc.id
+
+        # Update last authenticated timestamp for this identity using Firestore SERVER_TIMESTAMP
+        ts = _firestore.SERVER_TIMESTAMP
+        try:
+            identity_doc.reference.update({"last_authenticated_at": ts})
+            # Also update the root client document timestamp
+            try:
+                client_doc.reference.update({"last_authenticated_at": ts})
+            except Exception:
+                pass
+        except Exception:
+            pass
 
     if not client_id_found:
         # User not found - redirect to register.opteryx for account creation
