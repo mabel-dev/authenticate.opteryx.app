@@ -212,3 +212,91 @@ def test_oauth_authorization_code_pkce_flow(monkeypatch, signing_keypair, signin
     assert refresh_resp.status_code == 200, refresh_resp.text
     refresh_j = refresh_resp.json()
     assert "access_token" in refresh_j
+
+
+# --- sign-in bounce: /oauth/authorize without a session ---------------------
+
+
+def _pkce_client(monkeypatch, redirect_uri="https://frontend.example/callback"):
+    dummy_db = DummyDB()
+    patch_core_symbol(monkeypatch, "_get_firestore_client", lambda: dummy_db)
+    patch_core_symbol(monkeypatch, "_get_accounts_firestore_client", lambda: dummy_db)
+    rec = {"client_id": "client-pub", "status": "active", "redirect_uris": [redirect_uri]}
+    patch_core_symbol(
+        monkeypatch, "_get_client_record", lambda cid: rec if cid == "client-pub" else None
+    )
+    return TestClient(service, base_url="https://testserver")
+
+
+_AUTHORIZE = {
+    "response_type": "code",
+    "client_id": "client-pub",
+    "redirect_uri": "https://frontend.example/callback",
+    "code_challenge": "abc123",
+    "code_challenge_method": "S256",
+    "state": "x y&z",
+}
+
+
+def test_authorize_without_session_parks_request_and_shows_sign_in(monkeypatch):
+    client = _pkce_client(monkeypatch)
+    resp = client.get(
+        "/oauth/authorize", params=_AUTHORIZE, headers={"accept": "text/html"}, follow_redirects=False
+    )
+    assert resp.status_code == 200
+    assert "/auth/google/authorize" in resp.text
+    cookie = resp.headers.get("set-cookie", "")
+    assert "opteryx_oauth_pending=" in cookie
+    assert "HttpOnly" in cookie and "Secure" in cookie
+
+
+def test_authorize_without_session_is_401_for_non_browsers(monkeypatch):
+    client = _pkce_client(monkeypatch)
+    resp = client.get(
+        "/oauth/authorize",
+        params=_AUTHORIZE,
+        headers={"accept": "application/json"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 401
+    assert "set-cookie" not in resp.headers
+
+
+def test_authorize_refuses_unregistered_redirect_before_sign_in(monkeypatch):
+    client = _pkce_client(monkeypatch)
+    params = dict(_AUTHORIZE, redirect_uri="https://evil.example/callback")
+    resp = client.get(
+        "/oauth/authorize", params=params, headers={"accept": "text/html"}, follow_redirects=False
+    )
+    assert resp.status_code == 400
+    assert "set-cookie" not in resp.headers
+
+
+def test_resume_goes_only_to_authorize_with_known_parameters():
+    from types import SimpleNamespace
+    from urllib.parse import parse_qs
+    from urllib.parse import urlparse
+
+    from app import oauth_pending
+
+    parked = oauth_pending._encode(dict(_AUTHORIZE, evil="https://evil.example"))
+    request = SimpleNamespace(cookies={oauth_pending.PENDING_COOKIE: parked})
+    resp = oauth_pending.resume_pending_authorize(request, "session-token")
+    assert resp is not None and resp.status_code == 303
+    loc = urlparse(resp.headers["location"])
+    assert loc.netloc == "" and loc.path == "/oauth/authorize"
+    qs = parse_qs(loc.query)
+    assert qs["state"] == ["x y&z"] and "evil" not in qs
+    cookies = resp.headers.getlist("set-cookie")
+    assert any(c.startswith("opteryx_token=session-token") and "HttpOnly" in c for c in cookies)
+    assert any(c.startswith("opteryx_oauth_pending=") and "Max-Age=0" in c for c in cookies)
+
+
+def test_resume_is_a_no_op_without_or_with_a_garbled_parked_request():
+    from types import SimpleNamespace
+
+    from app import oauth_pending
+
+    assert oauth_pending.resume_pending_authorize(SimpleNamespace(cookies={}), "t") is None
+    garbled = SimpleNamespace(cookies={oauth_pending.PENDING_COOKIE: "%%%not-base64"})
+    assert oauth_pending.resume_pending_authorize(garbled, "t") is None

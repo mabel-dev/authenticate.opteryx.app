@@ -31,6 +31,7 @@ from app.audit import METHOD_MICROSOFT
 from app.audit import emit_sign_in
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
 from app.docs import docs_metadata
+from app.oauth_pending import resume_pending_authorize
 
 
 def _audience() -> str:
@@ -256,6 +257,12 @@ def _complete_google_sign_in(
         ).timestamp()
     )
 
+    # An OAuth authorize request parked before sign-in (see app/oauth_pending.py)
+    # takes the user back to the client that asked, not to Studio.
+    resumed = resume_pending_authorize(request, access_token)
+    if resumed is not None:
+        return resumed
+
     if set_cookie:
         response = JSONResponse({"okay": True})
         response.set_cookie(
@@ -456,6 +463,12 @@ def _complete_github_sign_in(
             datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
         ).timestamp()
     )
+
+    # An OAuth authorize request parked before sign-in (see app/oauth_pending.py)
+    # takes the user back to the client that asked, not to Studio.
+    resumed = resume_pending_authorize(request, access_token)
+    if resumed is not None:
+        return resumed
 
     if set_cookie:
         response = JSONResponse({"okay": True})
@@ -991,6 +1004,12 @@ def microsoft_callback(
     )
 
     emit_sign_in(client_id_found, METHOD_MICROSOFT)
+
+    # An OAuth authorize request parked before sign-in (see app/oauth_pending.py)
+    # takes the user back to the client that asked, not to Studio.
+    resumed = resume_pending_authorize(request, access_token_local)
+    if resumed is not None:
+        return resumed
 
     if set_cookie:
         response = JSONResponse({"okay": True})

@@ -29,6 +29,7 @@ from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.core import create_access_token
 from app.docs import docs_metadata
+from app.oauth_pending import sign_in_page
 from app.keys import public_jwk_for_date
 from app.keys import public_pem_for_date
 from app.validation import validate_client_id
@@ -117,12 +118,9 @@ def authorize(
     code_challenge_method: Optional[str] = None,
     nonce: Optional[str] = None,
 ):
-    # A code must only ever be issued to an authenticated user; resolve the subject
-    # before anything else so an unauthenticated caller can't reach code creation.
-    sub = _authenticated_subject(request)
-
-    # Validate client_id and redirect_uri
-    # Validate client id format
+    # Validate the client and where it wants the code sent before anything else:
+    # an unknown client or an unregistered redirect URI is refused outright and
+    # never reaches sign-in.
     validate_client_id(client_id)
     rec = _get_client_record(client_id)
     if not rec:
@@ -135,9 +133,33 @@ def authorize(
         )
         raise HTTPException(status_code=400, detail="invalid redirect_uri")
 
+    if response_type != "code":
+        raise HTTPException(status_code=400, detail="unsupported response_type")
+
     # PKCE support is required for public clients -- ensure code_challenge present
     if not code_challenge:
         raise HTTPException(status_code=400, detail="code_challenge required for PKCE")
+
+    # A code must only ever be issued to an authenticated user. A browser with no
+    # session is sent to sign in, with this (validated) request parked so the
+    # provider callback can bring it back here; anything else gets the 401.
+    try:
+        sub = _authenticated_subject(request)
+    except HTTPException:
+        if "text/html" not in request.headers.get("accept", ""):
+            raise
+        return sign_in_page(
+            {
+                "response_type": response_type,
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "scope": scope or "",
+                "state": state or "",
+                "code_challenge": code_challenge,
+                "code_challenge_method": code_challenge_method or "",
+                "nonce": nonce or "",
+            }
+        )
 
     # Create an authorization code and persist to Firestore
     db = _get_firestore_client()
@@ -160,11 +182,12 @@ def authorize(
     )
 
     # Redirect back to the client with code and state
-    params = []
-    params.append(f"code={code}")
+    from urllib.parse import urlencode
+
+    params = {"code": code}
     if state:
-        params.append(f"state={state}")
-    url = f"{redirect_uri}?{'&'.join(params)}"
+        params["state"] = state
+    url = f"{redirect_uri}?{urlencode(params)}"
     return RedirectResponse(url)
 
     # authorization endpoint implemented above
