@@ -96,7 +96,6 @@ _SIGN_IN_PAGE = """<!DOCTYPE html>
     <p>Sign in to continue. You'll be taken back when you're done.</p>
     <a class="btn" href="/auth/google/authorize">Continue with Google</a>
     <a class="btn" href="/auth/github/authorize">Continue with GitHub</a>
-    <a class="btn" href="/auth/microsoft/authorize">Continue with Microsoft</a>
     <small>No account yet? <a href="https://opteryx.app/login.html">Start free at opteryx.app</a>.</small>
   </main>
 </body>

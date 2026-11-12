@@ -245,6 +245,9 @@ def test_authorize_without_session_parks_request_and_shows_sign_in(monkeypatch):
     )
     assert resp.status_code == 200
     assert "/auth/google/authorize" in resp.text
+    assert "/auth/github/authorize" in resp.text
+    # Microsoft is not offered on this page (notebooks' sign-in journey).
+    assert "/auth/microsoft/authorize" not in resp.text
     cookie = resp.headers.get("set-cookie", "")
     assert "opteryx_oauth_pending=" in cookie
     assert "HttpOnly" in cookie and "Secure" in cookie
