@@ -17,7 +17,7 @@ Re-running with the same client_id replaces its redirect URIs. It refuses to
 touch a record that isn't an OAuth client (a user or service account).
 
 Note: requires GOOGLE_APPLICATION_CREDENTIALS or being on GCP with proper IAM,
-and ACCOUNTS_FIRESTORE_DATABASE if the accounts database isn't "(default)".
+and CLIENTS_FIRESTORE_DATABASE if the accounts database isn't "(default)".
 """
 
 import os
@@ -48,7 +48,7 @@ def main():
     for uri in redirect_uris:
         _check(uri)
 
-    db = firestore.Client(database=os.environ.get("ACCOUNTS_FIRESTORE_DATABASE", "(default)"))
+    db = firestore.Client(database=os.environ.get("CLIENTS_FIRESTORE_DATABASE", "(default)"))
     ref = db.collection("clients").document(client_id)
     existing = ref.get()
     if existing.exists and (existing.to_dict() or {}).get("kind") != KIND:
