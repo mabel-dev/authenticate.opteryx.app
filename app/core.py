@@ -92,14 +92,19 @@ def _get_firestore_client():
     from google.cloud import firestore  # type: ignore
 
     project = _detect_project()
-    logger.info(f"_get_firestore_client: resolved GCP project={project}")
-    _FIRESTORE_CLIENT = firestore.Client(project=project) if project else firestore.Client()
+    database = get_config("CLIENTS_FIRESTORE_DATABASE", "(default)")
+    logger.info(f"_get_firestore_client: resolved GCP project={project}, database={database}")
+    _FIRESTORE_CLIENT = (
+        firestore.Client(project=project, database=database)
+        if project
+        else firestore.Client(database=database)
+    )
     return _FIRESTORE_CLIENT
 
 
 @lru_cache(maxsize=1)
 def _get_firestore_catalogs_client():
-    """Return a cached Firestore client for the 'catalogs' database."""
+    """Return a cached Firestore client for the catalog database (`FIRESTORE_DATABASE`)."""
     global _FIRESTORE_CATALOGS_CLIENT
     if _FIRESTORE_CATALOGS_CLIENT is not None:
         return _FIRESTORE_CATALOGS_CLIENT
@@ -107,11 +112,12 @@ def _get_firestore_catalogs_client():
     from google.cloud import firestore  # type: ignore
 
     project = _detect_project()
-    logger.info(f"_get_firestore_catalogs_client: resolved GCP project={project}")
+    database = get_config("FIRESTORE_DATABASE", "catalogs")
+    logger.info(f"_get_firestore_catalogs_client: resolved GCP project={project}, database={database}")
     _FIRESTORE_CATALOGS_CLIENT = (
-        firestore.Client(project=project, database="catalogs")
+        firestore.Client(project=project, database=database)
         if project
-        else firestore.Client(database="catalogs")
+        else firestore.Client(database=database)
     )
     return _FIRESTORE_CATALOGS_CLIENT
 
@@ -126,7 +132,7 @@ def _get_accounts_firestore_client():
     `billing_accounts` -> `accounts/billing`), so one client serves both here
     too.
 
-    Reads the `ACCOUNTS_FIRESTORE_DATABASE` config value (default
+    Reads the `CLIENTS_FIRESTORE_DATABASE` config value (default
     `"(default)"`, today's database) so that future move is a config flip,
     not a code change - the code already speaks to whichever database the
     config names.
@@ -143,7 +149,7 @@ def _get_accounts_firestore_client():
     from google.cloud import firestore  # type: ignore
 
     project = _detect_project()
-    database = get_config("ACCOUNTS_FIRESTORE_DATABASE", "(default)")
+    database = get_config("CLIENTS_FIRESTORE_DATABASE", "(default)")
     logger.info(
         f"_get_accounts_firestore_client: resolved GCP project={project}, database={database}"
     )
@@ -170,7 +176,7 @@ def _lookup_billing_membership(identity: str) -> Optional[dict]:
     the age gate/billing account only apply once accepted).
 
     billing_accounts and clients are planned to share one `accounts` database
-    (`_get_accounts_firestore_client()`, `ACCOUNTS_FIRESTORE_DATABASE`) -
+    (`_get_accounts_firestore_client()`, `CLIENTS_FIRESTORE_DATABASE`) -
     authenticate.opteryx and billing.opteryx are deployed into the same GCP
     project (both resolve `_detect_project()` the same way, no service sets
     an explicit override; see docs/design/api-v2.md in billing.opteryx for

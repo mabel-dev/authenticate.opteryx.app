@@ -27,7 +27,7 @@ preflight = Preflight(
         secret_manager(),
         # `clients` is read on every credential exchange. The configuration
         # document shares the `(default)` database, so this covers both.
-        firestore_read("firestore-clients", collection="clients"),
+        firestore_read("firestore-clients", collection="clients", database_key="CLIENTS_FIRESTORE_DATABASE"),
     ),
 )
 
