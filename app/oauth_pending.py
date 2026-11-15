@@ -78,25 +78,67 @@ _SIGN_IN_PAGE = """<!DOCTYPE html>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Sign in to Opteryx</title>
+  <title>Sign in — Opteryx</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=Space+Grotesk:wght@700&display=swap">
   <style>
-    body{font-family:Inter,system-ui,Arial,sans-serif;margin:0;padding:20px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f7fafc;color:#1f2e61}
-    .card{background:#fff;padding:28px;border-radius:12px;box-shadow:0 8px 24px rgba(20,20,30,0.07);max-width:420px;width:100%;text-align:center}
-    h1{margin:0 0 6px;font-size:1.25rem}
-    p{margin:0 0 18px;color:#3d4a4e}
-    a.btn{display:block;margin:10px 0;padding:11px 14px;border:1px solid #d9e2e8;border-radius:8px;color:#1f2e61;text-decoration:none;font-weight:600}
-    a.btn:hover{border-color:#07797c}
-    small{display:block;margin-top:16px;color:#5f6b78}
-    small a{color:#07797c}
+    /* Matches opteryx.app/login.html so the sign-in a connected app sends people
+       to looks like the one on the main site. */
+    :root{
+      --opteryx-teal:#07797c;--bg:#fff;--panel:#f6f8fb;--text:#3d4a4e;--text-deep:#1f2e61;--muted:#5f6b78;
+      --font-display:"Space Grotesk",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+      --font-body:"IBM Plex Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    }
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{background:var(--panel);min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:var(--font-body);color:var(--text)}
+    main{width:min(calc(100vw - 2rem),500px)}
+    .login-card{background:var(--bg);border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,0.08);padding:2rem;width:100%}
+    .login-header{text-align:center;margin-bottom:1.35rem}
+    .login-logo{display:inline-block;margin-bottom:1rem;line-height:0}
+    .login-logo svg{display:block;width:40px;height:40px}
+    .login-header h1{font-family:var(--font-display);font-size:1.4rem;font-weight:700;color:var(--text-deep)}
+    .login-header p{margin-top:0.5rem;font-size:0.9rem;color:var(--muted)}
+    .provider-list{display:flex;flex-direction:column;align-items:center;margin-bottom:1.1rem}
+    .provider-btn{display:flex;align-items:center;justify-content:center;gap:0.85rem;width:min(100%,352px);height:40px;margin:8px 0;padding:0 12px;background:#fff;border:1px solid #c7d5e6;border-radius:12px;color:#243754;font-family:var(--font-body);font-size:1rem;font-weight:600;line-height:1;text-decoration:none;transition:background-color .15s,border-color .15s,box-shadow .15s}
+    .provider-btn:hover{background:#f8fbff;border-color:#b8cbe3}
+    .provider-btn:focus-visible{outline:none;border-color:#9db8da;box-shadow:0 0 0 3px rgba(61,95,148,0.16)}
+    .provider-btn svg{width:20px;height:20px;flex-shrink:0}
+    .login-terms{font-size:0.8rem;color:var(--muted);text-align:center;margin-bottom:0.6rem}
+    .login-terms a{color:var(--opteryx-teal)}
+    @media (max-width:700px){.login-card{padding:1.75rem}}
   </style>
 </head>
 <body>
-  <main class="card">
-    <h1>Sign in to Opteryx</h1>
-    <p>Sign in to continue. You'll be taken back when you're done.</p>
-    <a class="btn" href="/auth/google/authorize">Continue with Google</a>
-    <a class="btn" href="/auth/github/authorize">Continue with GitHub</a>
-    <small>No account yet? <a href="https://opteryx.app/login.html">Start free at opteryx.app</a>.</small>
+  <main>
+    <div class="login-card">
+      <div class="login-header">
+        <div class="login-logo">
+          <svg viewBox="300 310 1420 1420" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Opteryx">
+            <rect fill="#07797C" x="300" y="310" width="1420" height="1420" rx="165" ry="165"/>
+            <g fill="#FFFFFF">
+              <polygon points="718.6,837.06 651.19,666.76 392.74,628.06 555.18,887.01 555.56,887.61 776.33,1077.22 759.67,900.82"/>
+              <path d="M1403.02,1110.35l-359.82-96.07l194.34-111.64l276.03-220.13l0.54-0.43l77.43-112.13l-500.94,91.17l-1.67,0.31L891.97,900.04l25.22-196.91l-21.44-90.03l-128.98,83.28l-36.69,100.49l81.83-24.91L778.25,917l-0.17,0.74L795.03,1097L987,1208.71l-10.81-53.46l90.16,127.83l-4.67,106.63c-19.2,0.56-34.64,16.35-34.64,35.68v4.66h29.31l0,0.01h43.78l57.89-234.19l256.95-17.4l1.31-0.09l190.99-135.08L1403.02,1110.35z"/>
+              <path d="M899.89,1191.19l34.94,89.51l-59.53,108.99h-7.97c-19.68,0-35.7,16.01-35.7,35.7v4.66h65.6l105.18-152.6l-9.51-46.37L899.89,1191.19z"/>
+            </g>
+          </svg>
+        </div>
+        <h1>Sign in to Opteryx</h1>
+        <p>You'll be taken back to the app that sent you here.</p>
+      </div>
+      <div class="provider-list">
+        <a href="/auth/github/authorize" class="provider-btn" role="button">
+          <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.14-1.1-1.45-1.1-1.45-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.53 2.36 1.09 2.94.83.09-.65.35-1.09.64-1.34-2.22-.25-4.56-1.11-4.56-4.95 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.55 9.55 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.85-2.34 4.7-4.57 4.95.36.31.68.92.68 1.86v2.76c0 .26.18.57.68.48A10 10 0 0 0 12 2z"/></svg>
+          <span>Continue with GitHub</span>
+        </a>
+        <a href="/auth/google/authorize" class="provider-btn" role="button">
+          <svg viewBox="-3 0 262 262" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid" aria-hidden="true"><path d="M255.878 133.451c0-10.734-.871-18.567-2.756-26.69H130.55v48.448h71.947c-1.45 12.04-9.283 30.172-26.69 42.356l-.244 1.622 38.755 30.023 2.685.268c24.659-22.774 38.875-56.282 38.875-96.027" fill="#4285F4"/><path d="M130.55 261.1c35.248 0 64.839-11.605 86.453-31.622l-41.196-31.913c-11.024 7.688-25.82 13.055-45.257 13.055-34.523 0-63.824-22.773-74.269-54.25l-1.531.13-40.298 31.187-.527 1.465C35.393 231.798 79.49 261.1 130.55 261.1" fill="#34A853"/><path d="M56.281 156.37c-2.756-8.123-4.351-16.827-4.351-25.82 0-8.994 1.595-17.697 4.206-25.82l-.073-1.73L15.26 71.312l-1.335.635C5.077 89.644 0 109.517 0 130.55s5.077 40.905 13.925 58.602l42.356-32.782" fill="#FBBC05"/><path d="M130.55 50.479c24.514 0 41.05 10.589 50.479 19.438l36.844-35.974C195.245 12.91 165.798 0 130.55 0 79.49 0 35.393 29.301 13.925 71.947l42.211 32.783c10.59-31.477 39.891-54.251 74.414-54.251" fill="#EB4335"/></svg>
+          <span>Continue with Google</span>
+        </a>
+      </div>
+      <p class="login-terms">By continuing you agree to the <a href="https://opteryx.app/terms.html">Terms</a> and <a href="https://opteryx.app/privacy.html">Privacy Policy</a>.</p>
+      <p class="login-terms">No account yet? <a href="https://opteryx.app/login.html">Start free at opteryx.app</a>.</p>
+    </div>
   </main>
 </body>
 </html>
