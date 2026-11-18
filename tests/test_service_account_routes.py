@@ -243,7 +243,9 @@ def test_create_rejects_a_taken_name(client, accounts, monkeypatch):
     assert resp.status_code == 409
 
 
-@pytest.mark.parametrize("name", ["ab", "1bot", "has space", "a" * 40, "bot!"])
+@pytest.mark.parametrize(
+    "name", ["ab", "1bot", "_bot", "has space", "a" * 65, "bot!", "scan-bot", "\u0430dmin"]
+)
 def test_create_rejects_malformed_names(client, accounts, monkeypatch, name):
     token = _bearer_token_for(OWNER, monkeypatch)
 
@@ -252,6 +254,44 @@ def test_create_rejects_malformed_names(client, accounts, monkeypatch, name):
     )
 
     assert resp.status_code == 400
+
+
+def test_create_rejection_says_what_is_wrong(client, accounts, monkeypatch):
+    token = _bearer_token_for(OWNER, monkeypatch)
+
+    resp = client.post(
+        "/service-accounts", json={"client_id": "scan-bot"}, headers={"Authorization": token}
+    )
+
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == (
+        "client_id may only contain letters, numbers and underscores"
+    )
+
+
+def test_create_stores_the_name_lowercase(client, accounts, monkeypatch):
+    token = _bearer_token_for(OWNER, monkeypatch)
+
+    resp = client.post(
+        "/service-accounts", json={"client_id": "ScanBot"}, headers={"Authorization": token}
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["client_id"] == "scanbot"
+
+
+def test_a_case_variant_of_a_taken_name_is_refused(client, accounts, monkeypatch):
+    """`Bastian` and `bastian` cannot both exist."""
+    token = _bearer_token_for(OWNER, monkeypatch)
+    client.post(
+        "/service-accounts", json={"client_id": "scanbot"}, headers={"Authorization": token}
+    )
+
+    resp = client.post(
+        "/service-accounts", json={"client_id": "ScanBot"}, headers={"Authorization": token}
+    )
+
+    assert resp.status_code == 409
 
 
 # Listing, fetching, deleting ----------------------------------------------

@@ -41,7 +41,8 @@ from app.core import _require_admin
 from app.core import get_authenticated_subject
 from app.docs import docs_metadata
 from opteryx_shared_services.logging import get_logger
-from app.validation import CLIENT_ID_PATTERN
+from opteryx_shared_services.usernames import InvalidUsername
+from opteryx_shared_services.usernames import validate_username
 
 logger = get_logger()
 
@@ -68,8 +69,8 @@ class CreateServiceAccountRequest(BaseModel):
         description=(
             "The name, which becomes the principal string policies are written "
             "against. Shares one namespace with every other account, so it is "
-            "first-come: 4-32 characters, starting with a letter, then letters, "
-            "digits, underscores or hyphens."
+            "first-come and case-insensitive: 4-64 characters, starting with a "
+            "letter, then letters, digits or underscores. Stored lowercase."
         ),
     )
     description: Optional[str] = Field(
@@ -245,15 +246,12 @@ def create_service_account(
     """Create a service account on the caller's billing account."""
     owner = get_authenticated_subject(authorization)
 
-    client_id = request.client_id.strip()
-    if not CLIENT_ID_PATTERN.match(client_id):
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "client_id must be 4-32 characters, start with a letter, and contain "
-                "only letters, digits, underscores or hyphens"
-            ),
-        )
+    # The same rule as a human username - they share one namespace - and the
+    # same lowercase form, so `Bastian` cannot be created beside `bastian`.
+    try:
+        client_id = validate_username(request.client_id, field_name="client_id")
+    except InvalidUsername as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     try:
         record = service_accounts.create_service_account(

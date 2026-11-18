@@ -16,9 +16,10 @@ from fastapi import HTTPException
 class TestClientIdValidation:
     """Test client_id validation rules.
 
-    The contract is `^[a-zA-Z][a-zA-Z0-9_-]{3,31}$` plus an explicit length
-    guard: a leading letter, then 3-31 more of letter/digit/underscore/hyphen,
-    so 4-32 characters in total.
+    The contract is the shared PRINCIPAL_PATTERN plus an explicit length
+    guard: a leading letter, then 3-63 more of letter/digit/underscore/hyphen,
+    so 4-64 characters in total. Hyphens stay accepted here so accounts
+    created before the no-hyphen rule can still sign in.
     """
 
     def test_valid_client_ids(self):
@@ -29,7 +30,7 @@ class TestClientIdValidation:
             "test_client",
             "test-client",
             "Client_123-ABC",
-            "a" * 32,  # the thirty-two character ceiling
+            "a" * 64,  # the sixty-four character ceiling
         ]
         for client_id in valid_ids:
             validate_client_id(client_id)  # Should not raise
@@ -38,7 +39,8 @@ class TestClientIdValidation:
         invalid_ids = [
             "",  # empty
             "abc",  # one short of the floor
-            "a" * 33,  # one past the ceiling
+            "a" * 65,  # one past the ceiling
+            "client\n",  # trailing newline: `$` would have allowed it
             "123client",  # starts with number
             "_client",  # starts with underscore
             "-client",  # starts with hyphen

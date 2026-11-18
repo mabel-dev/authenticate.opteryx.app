@@ -8,11 +8,17 @@ from typing import Optional
 
 from fastapi import HTTPException
 from opteryx_shared_services.logging import get_logger
+from opteryx_shared_services.usernames import MAX_LENGTH
+from opteryx_shared_services.usernames import MIN_LENGTH
+from opteryx_shared_services.usernames import PRINCIPAL_PATTERN
 
 logger = get_logger()
 
-# client_id: starts with letter, followed by alphanumeric/underscore/hyphen, 4-32 chars total
-CLIENT_ID_PATTERN = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{3,31}$")
+# The shape of a client_id this service will try to authenticate: a leading
+# letter, then letters/digits/underscores/hyphens, 4-64 characters. Deliberately
+# wider than the rule for CREATING a name (opteryx_shared_services.usernames,
+# which forbids hyphens): accounts made under the older rule must still sign in.
+CLIENT_ID_PATTERN = PRINCIPAL_PATTERN
 
 # KID: exactly 8 digits (YYYYMMDD format)
 KID_PATTERN = re.compile(r"^\d{8}$")
@@ -27,7 +33,7 @@ def validate_client_id(client_id: str) -> None:
     Raises:
         HTTPException: 401 if validation fails (logs actual reason)
     """
-    if not client_id or len(client_id) < 4 or len(client_id) > 32:
+    if not client_id or len(client_id) < MIN_LENGTH or len(client_id) > MAX_LENGTH:
         logger.warning(
             f"Client ID validation failed: invalid length - {len(client_id) if client_id else 0}"
         )

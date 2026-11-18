@@ -82,6 +82,20 @@ def _mint_machine_token(client_id: str) -> dict:
     }
 
 
+
+def _resolve_client_id_case(client_id: str) -> str:
+    """The stored id `client_id` signs in as, so `Bastian` reaches `bastian`.
+
+    Usernames are stored lowercase, but the sign-in form sends what was typed.
+    The exact id is tried first because accounts created before names were
+    lowercased (some service accounts) are stored mixed-case and addressed
+    exactly. Only when that misses is the lowercase form used.
+    """
+    if client_id == client_id.lower() or _get_client_record(client_id):
+        return client_id
+    lowered = client_id.lower()
+    return lowered if _get_client_record(lowered) else client_id
+
 @router.post(
     "/token",
     response_model=TokenResponse,
@@ -175,6 +189,7 @@ def token_endpoint(
 
         # Validate client_id format
         validate_client_id(client_id)
+        client_id = _resolve_client_id_case(client_id)
 
         # Try PAT verification first (new flow)
         credential_data = client_credentials.verify_any_credential(client_id, client_secret)
