@@ -11,6 +11,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from app.docs import docs_metadata
+from app.main import service
 
 
 def _load_export_module():
@@ -71,3 +72,23 @@ def test_build_openapi_filters_non_public_routes():
 
     assert "/internal" in all_schema["paths"]
     assert "/hidden" not in all_schema["paths"]
+
+
+# FastAPI wraps an included router in a lazy `_IncludedRouter`; the old per-route
+# filter passed it through whole and published every `public=False` route.
+INTERNAL = "/v1/admin/reset"
+
+
+def test_public_export_omits_non_public_routes():
+    paths = _load_export_module()._build_openapi(service, "public")["paths"]
+    assert INTERNAL not in paths
+    assert "/token" in paths
+
+
+def test_all_export_keeps_them_and_never_leaks_the_flag():
+    export_module = _load_export_module()
+    paths = export_module._build_openapi(service, "all")["paths"]
+    assert INTERNAL in paths
+    for path_item in paths.values():
+        for operation in path_item.values():
+            assert export_module.DOCS_PUBLIC_FLAG not in operation
