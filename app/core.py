@@ -389,7 +389,7 @@ def create_access_token(
     """Create a JWT access token for a client.
 
     Args:
-        client_id: Client identifier (for fetching scope/worker/entitlement)
+        client_id: Client identifier (for fetching scope/entitlement)
         base_url: Token issuer base URL
         policies: Optional list of [role, pattern] pairs for embedded authorization
         subject: Optional subject (username) - if not provided, uses client_id
@@ -487,7 +487,6 @@ def create_access_token(
         "billing_account": billing_account,
         "billing_eligible_at": billing_eligible_at,
         "billing_role": billing_role,
-        "worker": rec.get("worker", ""),
         "entitlement": ",".join(rec.get("entitlements", [])),
         "policies": policies or [],
     }

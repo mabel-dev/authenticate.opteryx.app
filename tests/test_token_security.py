@@ -269,7 +269,6 @@ def minting(monkeypatch):
         "status": "active",
         "scopes": ["read", "write"],
         "entitlements": ["data_admin"],
-        "worker": "worker-42",
     }
     patch_core_symbol(monkeypatch, "_get_client_record", lambda cid: record)
     monkeypatch.setattr("app.core._get_firestore_catalogs_client", lambda: None)
@@ -308,14 +307,12 @@ def test_create_access_token_emits_exactly_the_expected_claims(
         "billing_account",
         "billing_eligible_at",
         "billing_role",
-        "worker",
         "entitlement",
         "policies",
     }
     assert claims["sub"] == "client1"
     assert claims["iss"] == "https://authenticate.opteryx.app"
     assert claims["aud"] == "opteryx"
-    assert claims["worker"] == "worker-42"
     assert claims["policies"] == []
 
 
@@ -346,7 +343,6 @@ def test_a_client_with_no_scopes_gets_an_empty_scope_claim(
 
     assert claims["scope"] == ""
     assert claims["entitlement"] == ""
-    assert claims["worker"] == ""
 
 
 def test_scope_does_not_carry_the_billing_account(minting, signing_keypair):

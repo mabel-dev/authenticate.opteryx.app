@@ -119,7 +119,7 @@ def test_create_access_token_active_membership_sets_billing_claims(mock_keys, mo
 
     priv, pub, kid = mock_keys
 
-    fake_rec = {"status": "active", "scopes": [], "entitlements": [], "worker": ""}
+    fake_rec = {"status": "active", "scopes": [], "entitlements": []}
     monkeypatch.setattr(core, "_get_client_record", lambda client_id: fake_rec)
 
     member_doc = FakeMemberDoc(
@@ -153,7 +153,7 @@ def test_create_access_token_billing_admin_role_is_minted(mock_keys, monkeypatch
 
     priv, pub, kid = mock_keys
 
-    fake_rec = {"status": "active", "scopes": [], "entitlements": [], "worker": ""}
+    fake_rec = {"status": "active", "scopes": [], "entitlements": []}
     monkeypatch.setattr(core, "_get_client_record", lambda client_id: fake_rec)
 
     member_doc = FakeMemberDoc(
@@ -184,7 +184,7 @@ def test_create_access_token_no_membership_yields_null_billing_claims(mock_keys,
 
     priv, pub, kid = mock_keys
 
-    fake_rec = {"status": "active", "scopes": [], "entitlements": [], "worker": ""}
+    fake_rec = {"status": "active", "scopes": [], "entitlements": []}
     monkeypatch.setattr(core, "_get_client_record", lambda client_id: fake_rec)
 
     fake_db = FakeFirestoreClient(member_docs=[])
@@ -207,7 +207,7 @@ def test_create_access_token_pending_membership_yields_null_billing_claims(mock_
 
     priv, pub, kid = mock_keys
 
-    fake_rec = {"status": "active", "scopes": [], "entitlements": [], "worker": ""}
+    fake_rec = {"status": "active", "scopes": [], "entitlements": []}
     monkeypatch.setattr(core, "_get_client_record", lambda client_id: fake_rec)
 
     pending_doc = FakeMemberDoc(
@@ -242,7 +242,7 @@ def test_create_access_token_firestore_failure_fails_open(mock_keys, monkeypatch
 
     priv, pub, kid = mock_keys
 
-    fake_rec = {"status": "active", "scopes": [], "entitlements": [], "worker": ""}
+    fake_rec = {"status": "active", "scopes": [], "entitlements": []}
     monkeypatch.setattr(core, "_get_client_record", lambda client_id: fake_rec)
 
     def boom():
