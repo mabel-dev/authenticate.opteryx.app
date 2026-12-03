@@ -85,10 +85,11 @@ def test_cors_rejects_an_unlisted_origin(monkeypatch):
 def test_cors_allow_all_development(monkeypatch):
     """`CORS_ALLOW_ALL=true` allows any origin.
 
-    Starlette answers a cookie-less request with the literal "*", and echoes the
-    caller's origin only when the request carries a cookie, because the CORS spec
-    forbids pairing a wildcard origin with credentials. Either way the effect is
-    "any origin", which is why the module logs this at ERROR.
+    Starlette before 1.0 answers a cookie-less request with the literal "*" and
+    echoes the caller's origin only when the request carries a cookie, because
+    the CORS spec forbids pairing a wildcard origin with credentials; 1.x echoes
+    the origin either way. Both mean "any origin", which is why the module logs
+    this at ERROR, so the cookie-less case accepts either answer.
     """
     monkeypatch.setenv("CORS_ALLOW_ALL", "true")
 
@@ -103,7 +104,7 @@ def test_cors_allow_all_development(monkeypatch):
     client = TestClient(app.main.service)
 
     resp = client.get("/health", headers={"Origin": "https://anywhere.com"})
-    assert resp.headers.get("access-control-allow-origin") == "*"
+    assert resp.headers.get("access-control-allow-origin") in ("*", "https://anywhere.com")
 
     resp = client.get("/health", headers={"Origin": "https://anywhere.com", "Cookie": "session=1"})
     assert resp.headers.get("access-control-allow-origin") == "https://anywhere.com"
