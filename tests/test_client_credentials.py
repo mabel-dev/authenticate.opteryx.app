@@ -101,6 +101,26 @@ def test_create_credential_success(mock_firestore, monkeypatch):
     assert metadata["type"] == credential_type
 
 
+def test_create_credential_stores_the_description(mock_firestore, monkeypatch):
+    """A description is stored trimmed, and a blank one as None."""
+    from app.client_credentials import create_credential
+
+    monkeypatch.setattr("app.client_credentials._get_accounts_firestore_client", lambda: mock_firestore)
+
+    _, _, metadata = create_credential(
+        client_id="test_client", credential_type="laptop", description="  Nightly export  "
+    )
+    assert metadata["description"] == "Nightly export"
+
+    _, _, metadata = create_credential(
+        client_id="test_client", credential_type="laptop", description="   "
+    )
+    assert metadata["description"] is None
+
+    _, _, metadata = create_credential(client_id="test_client", credential_type="laptop")
+    assert metadata["description"] is None
+
+
 def test_create_credential_with_max_expiry(mock_firestore, monkeypatch):
     """Test that credentials cannot exceed 365-day max expiry."""
     from app.client_credentials import create_credential

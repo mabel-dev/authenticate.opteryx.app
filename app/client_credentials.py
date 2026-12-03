@@ -41,6 +41,7 @@ def create_credential(
     expires_in_days: Optional[int] = 90,
     scopes: Optional[list[str]] = None,
     permissions: Optional[list[list[str]]] = None,
+    description: Optional[str] = None,
 ) -> tuple[str, str, dict]:
     """Create a new client credential (PAT).
 
@@ -51,6 +52,8 @@ def create_credential(
             credential that never expires
         scopes: Optional list of allowed scopes
         permissions: Optional list of [pattern, role] tuples
+        description: Optional free text saying what the credential is for.
+            Display only - it plays no part in authentication.
 
     Returns:
         tuple of (credential_id, plaintext_secret, credential_metadata)
@@ -83,6 +86,8 @@ def create_credential(
 
     metadata = {
         "type": credential_type,
+        # Blank collapses to None so a listing never has to tell "" from absent.
+        "description": (description or "").strip() or None,
         "secret_hash": secret_hash,
         "created_at": now,
         "expires_at": expires_at,
@@ -214,6 +219,8 @@ def list_credentials(client_id: str) -> list[dict]:
         entry = {
             "credential_id": doc.id,
             "type": data.get("type"),
+            # Absent on every credential created before the field existed.
+            "description": data.get("description"),
             "created_at": data.get("created_at"),
             "expires_at": data.get("expires_at"),
             "scopes": data.get("scopes", []),

@@ -479,7 +479,7 @@ sequenceDiagram
 - `app/federated_credentials.py` — credential-less CI bindings (GitHub Actions OIDC)
 - `app/service_accounts.py` — user-owned machine principals, and their billing seats
 - `app/auth/` — authentication managers, models, and strategies
-- `cloudbuild/` — Cloud Build configuration and scripts
+- `.github/workflows/deploy.yaml` — build, push and deploy on every push to main
 
 ---
 
@@ -513,7 +513,7 @@ Expected package name at the start of dependency specifier
 
 This happens because `./app` is a Python package directory that does not contain a `pyproject.toml` or `setup.py` itself; install the project from the repository root with `pip install -e .` instead. The helper script `./scripts/venv.sh` checks for `pyproject.toml` and will warn you if you run the script from the wrong directory.
 
-**Build:** The `cloudbuild/` folder contains a basic `cloudbuild.yaml`. Cloud Build will build and push the Docker image using GCR.
+**Deploy:** `.github/workflows/deploy.yaml` builds the image, pushes it to Artifact Registry and points the Cloud Run service at it on every push to main, then records its SBOM.
 
 ---
 

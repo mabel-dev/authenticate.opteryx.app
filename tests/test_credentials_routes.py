@@ -100,6 +100,55 @@ def test_create_credential_succeeds_with_admin_token(client, monkeypatch):
     assert resp.status_code == 200
 
 
+def test_create_credential_passes_the_description_through(client, monkeypatch):
+    from app import client_credentials
+
+    seen = {}
+
+    def fake_create_credential(**kwargs):
+        seen.update(kwargs)
+        return "cred-id", "opt_secret_01", {"type": kwargs["credential_type"]}
+
+    monkeypatch.setattr(client_credentials, "create_credential", fake_create_credential)
+
+    token = _bearer_token_for("my-client", monkeypatch)
+    resp = client.post(
+        "/clients/my-client/credentials",
+        json={"type": "laptop", "description": "Nightly export", "expires_in_days": 30},
+        headers={"Authorization": token},
+    )
+    assert resp.status_code == 200
+    assert seen["description"] == "Nightly export"
+
+
+def test_create_credential_rejects_an_overlong_description(client, monkeypatch):
+    token = _bearer_token_for("my-client", monkeypatch)
+    resp = client.post(
+        "/clients/my-client/credentials",
+        json={"type": "laptop", "description": "x" * 201, "expires_in_days": 30},
+        headers={"Authorization": token},
+    )
+    assert resp.status_code == 422
+
+
+def test_list_credentials_returns_the_description(client, monkeypatch):
+    from app import client_credentials
+
+    def fake_list_credentials(client_id):
+        return [
+            {"credential_id": "a", "type": "laptop", "description": "Nightly export"},
+            # Created before the field existed: no key at all.
+            {"credential_id": "b", "type": "old"},
+        ]
+
+    monkeypatch.setattr(client_credentials, "list_credentials", fake_list_credentials)
+
+    token = _bearer_token_for("my-client", monkeypatch)
+    resp = client.get("/clients/my-client/credentials", headers={"Authorization": token})
+    assert resp.status_code == 200
+    assert [row["description"] for row in resp.json()] == ["Nightly export", None]
+
+
 def test_create_credential_rejects_wrong_admin_token(client):
     resp = client.post(
         "/clients/my-client/credentials",

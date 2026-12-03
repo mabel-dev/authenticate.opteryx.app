@@ -100,6 +100,14 @@ class CreateCredentialRequest(BaseModel):
             "Lifetime of the credential in days. Pass null for a credential that never expires."
         ),
     )
+    description: Optional[str] = Field(
+        None,
+        max_length=200,
+        description=(
+            "What the credential is for, shown wherever credentials are listed. "
+            "Display only; it plays no part in authentication."
+        ),
+    )
     scopes: list[str] = Field(
         default_factory=list,
         description="Scopes to grant the credential. Empty grants the caller's default scopes.",
@@ -116,6 +124,7 @@ class CreateCredentialRequest(BaseModel):
         "json_schema_extra": {
             "example": {
                 "type": "interactive",
+                "description": "Nightly export from the reporting box",
                 "expires_in_days": 90,
                 "scopes": [],
                 "permissions": [["analytics.*", "reader"]],
@@ -134,6 +143,8 @@ class CreateCredentialResponse(BaseModel):
 class CredentialMetadata(BaseModel):
     credential_id: str
     type: str
+    # None for credentials created without one, or before the field existed.
+    description: str | None = None
     created_at: str
     expires_at: str
     scopes: list[str]
@@ -261,6 +272,7 @@ def create_credential(
             expires_in_days=request.expires_in_days,
             scopes=request.scopes,
             permissions=request.permissions,
+            description=request.description,
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -369,6 +381,7 @@ def list_credentials(
             {
                 "credential_id": cred["credential_id"],
                 "type": cred.get("type", "unknown"),
+                "description": cred.get("description"),
                 "created_at": created_at.isoformat() if created_at else "",
                 "expires_at": expires_at.isoformat() if expires_at else "",
                 "scopes": cred.get("scopes", []),

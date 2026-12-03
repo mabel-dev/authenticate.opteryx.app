@@ -290,32 +290,33 @@ wheels = [
 
 [[package]]
 name = "email-validator"
-version = "2.3.0"
+version = "2.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dnspython" },
     { name = "idna" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f5/22/900cb125c76b7aaa450ce02fd727f452243f2e91a61af068b40adba60ea9/email_validator-2.3.0.tar.gz", hash = "sha256:9fc05c37f2f6cf439ff414f8fc46d917929974a82244c20eb10231ba60c54426", size = 51238, upload-time = "2025-08-26T13:09:06.831Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c0/4d/f5e9d9de19f4b8f9e33d802fe3efb0ef96e88d4d6d45d604f335bef2f1ef/email_validator-2.4.0.tar.gz", hash = "sha256:be487bc50bc3bd832a98515a55a15649d9bec06d954fa178663190714b6c4ee1", size = 55168, upload-time = "2026-11-14T20:21:28.125Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/de/15/545e2b6cf2e3be84bc1ed85613edd75b8aea69807a71c26f4ca6a9258e82/email_validator-2.3.0-py3-none-any.whl", hash = "sha256:80f13f623413e6b197ae73bb10bf4eb0908faf509ad8362c5edeb0be7fd450b4", size = 35604, upload-time = "2025-08-26T13:09:05.858Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/8b/99e715c59560afa0bf68f21ed16eec794d94293945f57934b70c5255d741/email_validator-2.4.0-py3-none-any.whl", hash = "sha256:4454e41c4e1c6b6caee34a1dc71d5e736791562be8fd179b02e298f796522684", size = 36810, upload-time = "2026-11-14T20:21:27.14Z" },
 ]
 
 [[package]]
 name = "fastapi"
-version = "0.162.2"
+version = "0.163.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
+    { name = "anyio" },
     { name = "opentelemetry-api" },
     { name = "pydantic" },
     { name = "starlette" },
     { name = "typing-extensions" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c9/53/f6fed628a0c3d6a284125a93f9145b02ecc2c394735a878b5ad9938c8e17/fastapi-0.162.2.tar.gz", hash = "sha256:9ebd2a69b579141315b2447d8e3f518e6fd909abd6c01cac5cc6b06d5c8841f4", size = 530366, upload-time = "2026-11-07T15:41:39.838Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f1/98/5411252e1c08bdd919c5d55774cebe9da0bebfb174c4e4ffa1a5821935ff/fastapi-0.163.0.tar.gz", hash = "sha256:ef55fa066d74b922aac7231af7869c4469b88ca00cac5d0421e42ceee213a902", size = 543109, upload-time = "2026-11-14T16:53:16.356Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d6/fb/0dc0f819163bc6b7f9e6802d7d0b1ac180fbbe4e75dbd10655c6a4d77796/fastapi-0.162.2-py3-none-any.whl", hash = "sha256:d0584f9662317e01140df94c64f4bed1d8b059fe35496e30c9c92f70e6e5ff15", size = 151671, upload-time = "2026-11-07T15:41:38.509Z" },
+    { url = "https://files.pythonhosted.org/packages/de/b0/2d68e967b2fc6012ef1e7e91253c8222a2a895a45dee3677562deb93987e/fastapi-0.163.0-py3-none-any.whl", hash = "sha256:7572550ab4935e3ff373dc0191aea410d6c48127cc5477bc290b992fe539e345", size = 154381, upload-time = "2026-11-14T16:53:14.67Z" },
 ]
 
 [[package]]
@@ -609,13 +610,13 @@ dev = [
 requires-dist = [
     { name = "argon2-cffi", specifier = "==25.1.0" },
     { name = "cryptography", specifier = "==50.0.2" },
-    { name = "email-validator", specifier = "==2.3.0" },
-    { name = "fastapi", specifier = "==0.162.2" },
+    { name = "email-validator", specifier = "==2.4.0" },
+    { name = "fastapi", specifier = "==0.163.0" },
     { name = "google-cloud-firestore", specifier = "==2.34.1" },
     { name = "google-cloud-secret-manager", specifier = "==2.32.0" },
     { name = "httpx", marker = "extra == 'dev'" },
     { name = "httpx-oauth", specifier = "==0.17.0" },
-    { name = "opteryx-shared-services", extras = ["web", "secrets"], specifier = ">=0.3.4" },
+    { name = "opteryx-shared-services", extras = ["web", "secrets"], specifier = ">=0.3.6" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24" },
     { name = "python-jose", extras = ["cryptography"], specifier = "==3.5.0" },
@@ -628,14 +629,14 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "opteryx-shared-services"
-version = "0.3.4"
+version = "0.3.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "google-cloud-firestore" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/28/4f/2e4a138c0f590d4d53679a93b5ff94ba97be578af0f2d9efcb35cd405a3d/opteryx_shared_services-0.3.4.tar.gz", hash = "sha256:fef6ea867f5c464a6b3d8d15ef2855d464f4b8017092fb1d1a5c175d0de9aa4c", size = 82581, upload-time = "2026-11-14T13:57:57.501Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0d/3a/78e1d61651687a75f168a9f48c0b57468f012586b2485c9d546c1891370a/opteryx_shared_services-0.3.7.tar.gz", hash = "sha256:ad29fd2b654e38820cba2da0aecc93d9118e93935ac6beeaf8bd93b6df95615a", size = 85440, upload-time = "2026-11-24T14:36:38.1Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e1/9f/87c21ded1fcb893a2bce9b40f7a93ddf583876c00fdef8560580e16749d6/opteryx_shared_services-0.3.4-py3-none-any.whl", hash = "sha256:626525d68f0b8a333ad648e0b22140bfb6d4bf06cc2a2c3b79e758b12b8d1957", size = 60680, upload-time = "2026-11-14T13:57:55.924Z" },
+    { url = "https://files.pythonhosted.org/packages/08/f9/782c6c671b0e325558189fc07f1fbe16a32218103b6ee654fb724b53792b/opteryx_shared_services-0.3.7-py3-none-any.whl", hash = "sha256:b4e7d2c8127cfeea920cf4612a616dcd1a7bec19fec11351055c6996fc470b74", size = 62821, upload-time = "2026-11-24T14:36:36.792Z" },
 ]
 
 [package.optional-dependencies]
