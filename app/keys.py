@@ -130,3 +130,16 @@ def list_known_kids() -> list:
 
 if __name__ == "__main__":
     ensure_key_for_date()
+
+
+def verification_key(key):
+    """Return `key` in a form PyJWT will verify with.
+
+    `public_jwk_for_date` hands back a JWK dict, which `jwt.decode` does not
+    accept as a key; PEM strings and key objects pass through untouched.
+    """
+    if isinstance(key, dict):
+        import jwt
+
+        return jwt.PyJWK(key, algorithm="RS256").key
+    return key

@@ -76,7 +76,7 @@ def test_introspect_still_rejects_a_token_for_another_audience(monkeypatch, sign
     """
     import datetime
 
-    from jose import jwt
+    import jwt
 
     priv, _ = signing_keypair
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -106,7 +106,7 @@ def test_the_audience_remains_configurable(monkeypatch, signing_keypair, signing
     """`TOKEN_AUDIENCE` overrides the default, as it already does in auth.py."""
     import datetime
 
-    from jose import jwt
+    import jwt
 
     priv, _ = signing_keypair
     now = datetime.datetime.now(datetime.timezone.utc)

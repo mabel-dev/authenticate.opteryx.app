@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
 pytest.importorskip("argon2")
-pytest.importorskip("jose")
+pytest.importorskip("jwt")
 
 from app.main import service  # noqa: E402
 
@@ -47,7 +47,7 @@ def admin_secret(monkeypatch):
 
 def _bearer_token_for(subject, monkeypatch):
     from app import keys
-    from jose import jwt as jose_jwt
+    import jwt as pyjwt
 
     priv, pub = keys.generate_keypair()
     monkeypatch.setattr("app.keys.public_jwk_for_date", lambda kid: pub)
@@ -59,7 +59,7 @@ def _bearer_token_for(subject, monkeypatch):
         "iat": int(now.timestamp()),
         "exp": int(now.timestamp()) + 60,
     }
-    token = jose_jwt.encode(payload, priv, algorithm="RS256", headers={"kid": KID})
+    token = pyjwt.encode(payload, priv, algorithm="RS256", headers={"kid": KID})
     return f"Bearer {token}"
 
 

@@ -333,9 +333,10 @@ def get_authenticated_subject(authorization: Optional[str]) -> str:
 
     Raises HTTPException(401) if the token is missing, malformed, or invalid.
     """
-    from jose import jwt
+    import jwt
 
     from app.keys import public_jwk_for_date
+    from app.keys import verification_key
     from app.validation import validate_kid
 
     if not authorization or not authorization.lower().startswith("bearer "):
@@ -354,7 +355,7 @@ def get_authenticated_subject(authorization: Optional[str]) -> str:
         header = jwt.get_unverified_header(token)
         kid = header.get("kid")
         validate_kid(kid)
-        pub_pem = public_jwk_for_date(kid)
+        pub_pem = verification_key(public_jwk_for_date(kid))
         claims = jwt.decode(token, pub_pem, algorithms=["RS256"], audience="opteryx")
         return claims["sub"]
     except HTTPException:
@@ -406,7 +407,7 @@ def create_access_token(
     from datetime import timedelta
     from datetime import timezone
 
-    from jose import jwt
+    import jwt
 
     rec = _get_client_record(client_id)
     if not rec:
@@ -516,7 +517,7 @@ def create_user_access_token(
     from datetime import timedelta
     from datetime import timezone
 
-    from jose import jwt
+    import jwt
 
     refuse_anonymous_subject(username)
 

@@ -127,7 +127,7 @@ def test_oauth_authorization_code_pkce_flow(monkeypatch, signing_keypair, signin
     # /oauth/authorize only mints a code for a caller who has already signed
     # in -- the `opteryx_token` cookie the IDP callbacks set is what proves it.
     # Without this the endpoint answers 401 before PKCE is ever considered.
-    from jose import jwt as _jwt
+    import jwt as _jwt
 
     now = datetime.datetime.now(datetime.timezone.utc)
     session_token = _jwt.encode(

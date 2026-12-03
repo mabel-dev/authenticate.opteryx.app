@@ -13,7 +13,7 @@ from fastapi import Request
 from fastapi import Response
 from fastapi.responses import JSONResponse
 from fastapi.responses import RedirectResponse
-from jose import jwt
+import jwt
 from opteryx_shared_services.logging import get_logger
 
 from app.audit import METHOD_AUTHORIZATION_CODE
@@ -31,6 +31,7 @@ from app.core import create_access_token
 from app.docs import docs_metadata
 from app.oauth_pending import sign_in_page
 from app.keys import public_jwk_for_date
+from app.keys import verification_key
 from app.keys import public_pem_for_date
 from app.validation import validate_client_id
 from app.validation import validate_kid
@@ -461,6 +462,7 @@ def introspect(token: str = Form(...), token_type_hint: Optional[str] = Form(Non
         pub_pem = public_jwk_for_date(kid)
         if not pub_pem:
             return {"active": False}
+        pub_pem = verification_key(pub_pem)
         claims = jwt.decode(
             token,
             pub_pem,
@@ -539,7 +541,7 @@ def userinfo(authorization: Optional[str] = Header(None)):
         # Validate KID format
         validate_kid(kid)
 
-        pub_pem = public_jwk_for_date(kid)
+        pub_pem = verification_key(public_jwk_for_date(kid))
         claims = jwt.decode(
             token,
             pub_pem,

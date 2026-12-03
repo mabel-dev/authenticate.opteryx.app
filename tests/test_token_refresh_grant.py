@@ -9,7 +9,7 @@ import pytest
 from conftest import patch_core_symbol
 from app.main import service
 from fastapi.testclient import TestClient
-from jose import jwt
+import jwt
 
 pytest.importorskip("fastapi")
 pytest.importorskip("argon2")

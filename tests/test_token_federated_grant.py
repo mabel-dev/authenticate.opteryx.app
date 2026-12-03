@@ -9,9 +9,9 @@ other workflow on GitHub gets an indistinguishable 401.
 
 import datetime
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
-from jose import jwt
 
 pytest.importorskip("fastapi")
 pytest.importorskip("argon2")

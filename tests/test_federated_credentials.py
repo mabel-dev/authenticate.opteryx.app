@@ -18,10 +18,11 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("fastapi")
-pytest.importorskip("jose")
+pytest.importorskip("jwt")
 
-from jose import jwk  # noqa: E402
-from jose import jwt  # noqa: E402
+import jwt  # noqa: E402
+from cryptography.hazmat.primitives import serialization  # noqa: E402
+from jwt.algorithms import RSAAlgorithm  # noqa: E402
 
 from app import federated_credentials as fc  # noqa: E402
 from app import keys  # noqa: E402
@@ -40,8 +41,9 @@ GITHUB_KID = "github-key-1"
 
 def jwks_for(public_pem: str, kid: str = GITHUB_KID) -> dict:
     """A JWKS document serving one RSA public key, as GitHub's endpoint would."""
-    entry = jwk.construct(public_pem, algorithm="RS256").to_dict()
-    entry = {k: (v.decode() if isinstance(v, bytes) else v) for k, v in entry.items()}
+    public_key = serialization.load_pem_public_key(public_pem.encode())
+    entry = RSAAlgorithm.to_jwk(public_key, as_dict=True)
+    entry["alg"] = "RS256"
     entry["kid"] = kid
     entry["use"] = "sig"
     return {"keys": [entry]}
@@ -92,9 +94,9 @@ def github_token(
 def hand_rolled_token(header: dict, payload: dict, signature: bytes = b"") -> str:
     """Assemble a JWT by hand.
 
-    python-jose refuses to *produce* the tokens the two algorithm-confusion
-    tests need - it will not sign with `none`, and it will not take an RSA
-    public key as an HMAC secret. An attacker is under no such restriction, so
+    PyJWT refuses to *produce* the tokens the HMAC algorithm-confusion test
+    needs - it will not take an RSA public key as an HMAC secret - and the
+    `none` token is built the same way so both cases share one helper. An attacker is under no such restriction, so
     the tokens are built here directly.
     """
 

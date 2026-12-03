@@ -10,8 +10,8 @@ implements.
 import datetime
 from types import SimpleNamespace
 
+import jwt
 import pytest
-from jose import jwt
 
 pytest.importorskip("fastapi")
 pytest.importorskip("argon2")

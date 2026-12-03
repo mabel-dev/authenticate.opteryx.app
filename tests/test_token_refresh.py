@@ -7,8 +7,8 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import jwt
 import pytest
-from jose import jwt
 
 pytest.importorskip("fastapi")
 pytest.importorskip("argon2")

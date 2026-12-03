@@ -3,7 +3,7 @@ from app.main import service
 from fastapi.testclient import TestClient
 
 pytest.importorskip("fastapi")
-pytest.importorskip("jose")
+pytest.importorskip("jwt")
 
 
 def test_audit_logs_jwt_sub(monkeypatch):
@@ -12,7 +12,7 @@ def test_audit_logs_jwt_sub(monkeypatch):
 
     from app import core
     from app import keys
-    from jose import jwt as jose_jwt
+    import jwt as pyjwt
 
     # Capture any calls to logger.audit
     captured = []
@@ -22,7 +22,7 @@ def test_audit_logs_jwt_sub(monkeypatch):
     priv, pub = keys.generate_keypair()
     now = datetime.now(timezone.utc)
     payload = {"sub": "my-client", "iat": int(now.timestamp()), "exp": int((now.timestamp() + 60))}
-    token = jose_jwt.encode(payload, priv, algorithm="RS256")
+    token = pyjwt.encode(payload, priv, algorithm="RS256")
 
     client = TestClient(service)
     headers = {"Authorization": f"Bearer {token}"}

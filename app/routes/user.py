@@ -5,11 +5,12 @@ from typing import Optional
 from fastapi import APIRouter
 from fastapi import Header
 from fastapi import HTTPException
-from jose import jwt
+import jwt
 from opteryx_shared_services.logging import get_logger
 
 from app.docs import docs_metadata
 from app.keys import public_jwk_for_date
+from app.keys import verification_key
 from app.validation import validate_kid
 
 logger = get_logger()
@@ -50,7 +51,7 @@ def get_current_user(authorization: Optional[str] = Header(None)):
         # Validate KID format
         validate_kid(kid)
 
-        pub_pem = public_jwk_for_date(kid)
+        pub_pem = verification_key(public_jwk_for_date(kid))
         claims = jwt.decode(
             token,
             pub_pem,

@@ -6,7 +6,7 @@ import datetime
 import uuid
 from typing import Optional
 
-from jose import jwt
+import jwt
 from opteryx_shared_services.logging import get_logger
 
 from app.auth.models import User
@@ -47,7 +47,7 @@ class RSAJWTStrategy:
         except jwt.ExpiredSignatureError:
             logger.warning("JWT validation failed: token expired")
             return None
-        except jwt.JWTError as e:
+        except jwt.PyJWTError as e:
             logger.warning(f"JWT validation failed: JWT error - error={str(e)}")
             return None
         except Exception as e:

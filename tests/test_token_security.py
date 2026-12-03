@@ -20,7 +20,7 @@ import pytest
 from app.core import get_authenticated_subject
 from conftest import patch_core_symbol
 from fastapi import HTTPException
-from jose import jwt
+import jwt
 
 
 def _claims(**overrides) -> dict:
@@ -45,8 +45,8 @@ def _b64(raw: bytes) -> str:
 def _forge(header: dict, claims: dict, signature: bytes = b"") -> str:
     """Hand-assemble a JWT.
 
-    `jose.jwt.encode` refuses to build an `alg: none` token, and refuses to use
-    an RSA public key as an HMAC secret. That refusal is a property of our
+    `jwt.encode` refuses to use an RSA public key as an HMAC secret, and
+    building an `alg: none` token through it needs the forger's cooperation. That refusal is a property of our
     signing library, not of the verifier under test -- and an attacker is not
     using our library. These tokens are therefore assembled byte by byte, the
     way a forger would.
@@ -81,8 +81,8 @@ def test_alg_none_is_rejected(signing_kid):
     algorithm to "none", and a naive verifier accepts arbitrary claims.
 
     Two things independently stop it today: `jwt.decode` is pinned to
-    `algorithms=["RS256"]`, and python-jose will not derive a "none" algorithm
-    from RSA key material even if the pin is widened. This test asserts the
+    `algorithms=["RS256"]`, and PyJWT will not verify a "none" token against
+    RSA key material even if the pin is widened. This test asserts the
     outcome rather than either mechanism, so it keeps its meaning if the
     signing library is swapped or the pin is refactored -- which is the point,
     since only one of those two defences lives in this repo.
@@ -103,7 +103,7 @@ def test_hmac_signed_with_the_public_key_is_rejected(signing_keypair, signing_ki
     HMAC secret and accept the forgery.
 
     As with `alg: none`, two mechanisms stop it: the `algorithms=["RS256"]`
-    pin, and python-jose refusing to use asymmetric key material as an HMAC
+    pin, and PyJWT refusing to use asymmetric key material as an HMAC
     secret. The assertion is on the outcome, which is what must hold however
     the verification is implemented.
     """

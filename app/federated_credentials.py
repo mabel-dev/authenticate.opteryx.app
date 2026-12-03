@@ -48,9 +48,9 @@ from dataclasses import field
 from typing import Callable
 from typing import Optional
 
+import jwt
 import requests
-from jose import JWTError
-from jose import jwt
+from jwt import PyJWTError
 
 from opteryx_shared_services.config import get_config
 from app.core import _get_accounts_firestore_client
@@ -304,6 +304,23 @@ def _token_audiences(claims: dict) -> list[str]:
     return []
 
 
+def _signing_key(jwks: dict, kid: Optional[str]):
+    """Pick the RSA key in `jwks` that signed a token with header `kid`.
+
+    Matched on `kid` rather than tried in turn, so a token can only verify
+    against the one key its header names. Raises FederatedCredentialError
+    (`invalid_signature`) when the set has no usable key for that `kid`.
+    """
+    for entry in jwks.get("keys", []) if isinstance(jwks, dict) else []:
+        if entry.get("kty") != "RSA" or entry.get("kid") != kid:
+            continue
+        try:
+            return jwt.PyJWK(entry, algorithm="RS256").key
+        except PyJWTError as exc:
+            raise FederatedCredentialError("invalid_signature", f"unusable key kid={kid}") from exc
+    raise FederatedCredentialError("invalid_signature", f"no signing key for kid={kid}")
+
+
 def verify_token(token: str, provider: Provider, audiences: Optional[list[str]] = None) -> dict:
     """Verify a workload token from `provider` and return its verified claims.
 
@@ -314,38 +331,38 @@ def verify_token(token: str, provider: Provider, audiences: Optional[list[str]] 
 
     try:
         header = jwt.get_unverified_header(token)
-    except JWTError as exc:
+    except PyJWTError as exc:
         raise FederatedCredentialError("malformed_token", str(exc)) from exc
 
     jwks_url = get_config(provider.jwks_config_key, provider.jwks_url)
     jwks = get_jwks(jwks_url, header.get("kid"))
+    signing_key = _signing_key(jwks, header.get("kid"))
 
     try:
         claims = jwt.decode(
             token,
-            jwks,
+            signing_key,
             # Pinned, not read from the header: an attacker-chosen `alg` is how
             # a verifier gets talked into treating a public key as an HMAC
             # secret, or into skipping the signature altogether.
             algorithms=["RS256"],
             issuer=provider.issuers,
+            leeway=CLOCK_SKEW_SECONDS,
             options={
-                # Audience is checked below against a list; jose only compares
-                # against a single value.
+                # Audience is checked below against a list of accepted values,
+                # any one of which may match.
                 "verify_aud": False,
-                "require_exp": True,
-                "require_iat": True,
-                "require_iss": True,
-                "require_sub": True,
+                "require": ["exp", "iat", "iss", "sub"],
                 "verify_exp": True,
                 "verify_nbf": True,
                 "verify_iat": True,
-                "leeway": CLOCK_SKEW_SECONDS,
+                "verify_iss": True,
             },
         )
-    except JWTError as exc:
-        message = str(exc).lower()
-        reason = "expired_token" if "expire" in message else "invalid_signature"
+    except PyJWTError as exc:
+        reason = (
+            "expired_token" if isinstance(exc, jwt.ExpiredSignatureError) else "invalid_signature"
+        )
         raise FederatedCredentialError(reason, str(exc)) from exc
 
     presented = _token_audiences(claims)
@@ -367,8 +384,8 @@ def verify_token(token: str, provider: Provider, audiences: Optional[list[str]] 
 def verify_subject_token(token: str) -> dict:
     """Verify a federated subject token from any supported provider."""
     try:
-        unverified = jwt.get_unverified_claims(token)
-    except JWTError as exc:
+        unverified = jwt.decode(token, options={"verify_signature": False})
+    except PyJWTError as exc:
         raise FederatedCredentialError("malformed_token", str(exc)) from exc
 
     provider = _BY_ISSUER.get(unverified.get("iss"))

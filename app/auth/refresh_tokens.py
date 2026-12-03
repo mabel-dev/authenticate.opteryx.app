@@ -14,8 +14,8 @@ import datetime
 import uuid
 from typing import Optional
 
-from jose import JWTError
-from jose import jwt
+import jwt
+from jwt import PyJWTError
 
 from app.core import _get_accounts_firestore_client
 from app.core import _get_firestore_client
@@ -152,7 +152,7 @@ def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
             raise ValueError("signing key not found")
 
         payload = jwt.decode(refresh_token, pub_pem, algorithms=["RS256"], audience=AUDIENCE)
-    except JWTError as e:
+    except PyJWTError as e:
         raise ValueError(f"invalid token: {e}")
 
     username = payload.get("sub")

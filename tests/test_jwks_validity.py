@@ -7,11 +7,11 @@ from datetime import timezone
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
-from jose import jwt
+import jwt
 
 # Skip this test if core crypto dependencies aren't available in the test environment.
 pytest.importorskip("cryptography")
-pytest.importorskip("jose")
+pytest.importorskip("jwt")
 
 try:
     keys_mod = importlib.import_module("app.keys")
@@ -52,6 +52,6 @@ def test_jwk_from_pub_verify():
     # verify with PEM
     decoded_pem = jwt.decode(token, pub, algorithms=["RS256"], options={"verify_aud": False})
     assert decoded_pem.get("sub") == "x"
-    # verify with jwk dictionary (python-jose supports passing jwk dicts)
-    decoded_jwk = jwt.decode(token, jwk, algorithms=["RS256"], options={"verify_aud": False})
+    # verify with the JWK dictionary, as a JWKS consumer would hold it
+    decoded_jwk = jwt.decode(token, jwt.PyJWK(jwk).key, algorithms=["RS256"], options={"verify_aud": False})
     assert decoded_jwk.get("sub") == "x"
