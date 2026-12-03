@@ -8,6 +8,37 @@ logger = get_logger()
 
 WILDCARD_PRINCIPAL = "*"
 
+# The principal a policy names to publish data to anyone with an internet
+# connection. Must equal `opteryx_access.ANONYMOUS_PRINCIPAL`, the name the
+# engine and odata read as "no identity". Its policies are added to EVERY token
+# minted here -- users and service accounts alike, unlike the wildcard above --
+# because what the open internet may read, anyone signed in may read too. odata
+# reads the same rows for tokenless callers; it is the only service that serves
+# a request without a token.
+#
+# "anonymous" names nobody, so no token is ever minted with it as subject (see
+# `refuse_anonymous_subject`).
+ANONYMOUS_PRINCIPAL = "anonymous"
+
+# What an anonymous policy may confer. `opteryx_access.grants` refuses to issue
+# anything else, and the engine refuses an anonymous caller every action but
+# READ; a row that says otherwise was written around both, and is dropped here
+# rather than handed to every account on the platform.
+ANONYMOUS_ROLE = "reader"
+
+
+def refuse_anonymous_subject(subject: str) -> None:
+    """Raise if `subject` is `ANONYMOUS_PRINCIPAL`: it names nobody, so no token is minted for it."""
+    if (subject or "").strip().lower() == ANONYMOUS_PRINCIPAL:
+        from fastapi import HTTPException
+
+        logger.warning("refusing to mint a token for the reserved principal 'anonymous'")
+        raise HTTPException(
+            status_code=403,
+            detail=f"{ANONYMOUS_PRINCIPAL!r} is reserved and cannot authenticate",
+        )
+
+
 # Must stay in sync with control.opteryx's own create/update validation
 # (app/models/policy.py: ROLES) and with `opteryx_access.roles.ROLES`, the list
 # the engine actually enforces — those are the only other places role strings are
@@ -27,6 +58,9 @@ def fetch_policies_for_principal(
     db=None, principal: str = None, include_wildcard: bool = False
 ) -> List[list]:
     """Fetch policies for a principal from Firestore collection group `access`.
+
+    Always includes the policies issued to `ANONYMOUS_PRINCIPAL` (reader rows
+    only): every token carries what the open internet can read.
 
     Args:
         principal: the principal to fetch policies for.
@@ -51,18 +85,23 @@ def fetch_policies_for_principal(
     try:
         from google.cloud.firestore import FieldFilter
 
-        if include_wildcard and principal != WILDCARD_PRINCIPAL:
-            q = db.collection_group("access").where(
-                filter=FieldFilter("principal", "in", [principal, WILDCARD_PRINCIPAL])
-            )
-        else:
-            q = db.collection_group("access").where(
-                filter=FieldFilter("principal", "==", principal)
-            )
+        principals = [principal, ANONYMOUS_PRINCIPAL]
+        if include_wildcard:
+            principals.append(WILDCARD_PRINCIPAL)
+        q = db.collection_group("access").where(
+            filter=FieldFilter("principal", "in", list(dict.fromkeys(principals)))
+        )
         for doc in q.stream():
             policy_data = doc.to_dict() or {}
             pattern = policy_data.get("pattern")
             role = policy_data.get("role")
+            if policy_data.get("principal") == ANONYMOUS_PRINCIPAL and role != ANONYMOUS_ROLE:
+                logger.warning(
+                    f"fetch_policies_for_principal: skipping policy {doc.id} for "
+                    f"principal={ANONYMOUS_PRINCIPAL} - only {ANONYMOUS_ROLE!r} may be "
+                    f"issued to it, found role={role!r}"
+                )
+                continue
             if role not in VALID_ROLES:
                 logger.warning(
                     f"fetch_policies_for_principal: skipping policy {doc.id} for "

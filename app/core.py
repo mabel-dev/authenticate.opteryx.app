@@ -14,6 +14,7 @@ from app import secret_store
 from opteryx_shared_services.config import get_config
 from app.firestore_paths import client_ref
 from app.policies import fetch_policies_for_principal
+from app.policies import refuse_anonymous_subject
 
 if TYPE_CHECKING:  # pragma: no cover - import only for typing
     from google.cloud import firestore  # type: ignore
@@ -437,6 +438,7 @@ def create_access_token(
 
     # Use subject if provided, otherwise use client_id
     sub = subject or client_id
+    refuse_anonymous_subject(sub)
 
     # Ensure policies are populated: if caller didn't supply policies, fetch from policy store
     if policies is None:
@@ -515,6 +517,8 @@ def create_user_access_token(
     from datetime import timezone
 
     from jose import jwt
+
+    refuse_anonymous_subject(username)
 
     now = datetime.now(timezone.utc)
     exp = now + timedelta(seconds=lifetime_seconds)
