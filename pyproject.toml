@@ -7,6 +7,7 @@ name = "opteryx-authenticate"
 version = "0.0.2"
 description = "Opteryx Authentication service"
 requires-python = '>=3.13'
+license = { file = "LICENSE" }
 dependencies = [
     "fastapi==0.165.0",
     # config, logging, preflight and audit.

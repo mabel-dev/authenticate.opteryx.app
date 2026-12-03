@@ -871,8 +871,8 @@ def microsoft_callback(
                 # Unmangle external B2B user format: user_domain.com#EXT#@tenant.onmicrosoft.com
                 # Extract the real email by replacing _ with @ and removing the #EXT# suffix
                 if "#EXT#@" in upn or "#ext#@" in upn:
-                    # Format: justin.scott.joyce_gmail.com#EXT#@tenant.onmicrosoft.com
-                    # Extract: justin.scott.joyce_gmail.com -> justin.scott.joyce@gmail.com
+                    # Format: jane.doe_example.com#EXT#@tenant.onmicrosoft.com
+                    # Extract: jane.doe_example.com -> jane.doe@example.com
                     local_part = upn.split("#")[0]  # Get everything before #
                     if "_" in local_part:
                         # Replace the last _ with @
