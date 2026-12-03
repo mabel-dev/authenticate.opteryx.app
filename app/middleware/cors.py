@@ -15,10 +15,11 @@ CORS_ORIGINS = [
     "https://docs.opteryx.app",  # "Try it live" widgets on the API reference pages
     "http://127.0.0.1:8000",
     "http://localhost:8000",
-    "http://localhost:3000",  # docs site local dev (next dev), and notebooks local dev
-    # Notebooks signs users in with the OAuth PKCE flow: its page exchanges the
+    "http://localhost:3000",  # docs site local dev (next dev), and fieldnotes local dev
+    # Fieldnotes signs users in with the OAuth PKCE flow: its page exchanges the
     # authorization code, and later the refresh token, at POST /oauth/token.
-    "https://notebooks.opteryx.app",
+    # (notebooks.opteryx.app only redirects there now, opteryx.app#573.)
+    "https://fieldnotes.opteryx.app",
 ]
 
 

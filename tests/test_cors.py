@@ -208,3 +208,12 @@ def test_cors_preflight_allows_patch(monkeypatch):
     allowed = resp.headers.get("access-control-allow-methods", "")
     assert "PATCH" in allowed, allowed
     assert resp.headers.get("access-control-allow-origin") == "https://opteryx.app"
+
+
+def test_fieldnotes_is_an_allowed_origin_and_the_retired_notebooks_host_is_not():
+    """opteryx.app#573: the site signs in from fieldnotes.opteryx.app; the old
+    notebooks host only 301s there, so it never needs to call this service."""
+    from app.middleware.cors import CORS_ORIGINS
+
+    assert "https://fieldnotes.opteryx.app" in CORS_ORIGINS
+    assert "https://notebooks.opteryx.app" not in CORS_ORIGINS

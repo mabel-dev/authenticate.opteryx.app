@@ -8,9 +8,10 @@ redirect URIs it is allowed to receive codes at. `/oauth/authorize` matches
 Usage:
   python app/scripts/create_oauth_client.py <client_id> <redirect_uri> [<redirect_uri> ...]
 
-For the notebooks site:
-  python app/scripts/create_oauth_client.py opteryx-notebooks \\
-      https://notebooks.opteryx.app/auth/callback \\
+For the fieldnotes site (formerly notebooks; the old `opteryx-notebooks`
+client can be deactivated once nothing signs in through it):
+  python app/scripts/create_oauth_client.py opteryx-fieldnotes \\
+      https://fieldnotes.opteryx.app/auth/callback \\
       http://localhost:3000/auth/callback
 
 Re-running with the same client_id replaces its redirect URIs. It refuses to
