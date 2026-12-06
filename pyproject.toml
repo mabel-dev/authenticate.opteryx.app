@@ -9,18 +9,18 @@ description = "Opteryx Authentication service"
 requires-python = '>=3.13'
 license = { file = "LICENSE" }
 dependencies = [
-    "fastapi==0.165.0",
+    "fastapi==0.165.2",
     # config, logging, preflight and audit.
     "opteryx-shared-services[web,secrets]>=0.3.6",
     "uvicorn[standard]==0.38.0",
     "pyjwt[crypto]==2.15.1",
-    "cryptography==50.0.2",
+    "cryptography==51.0.1",
     "httpx-oauth==0.17.0",
     "email-validator==2.4.0",
     "requests==2.34.2",
     "python-multipart==0.0.34",
-    "google-cloud-secret-manager==2.32.0",
-    "google-cloud-firestore==2.34.1",
+    "google-cloud-secret-manager==2.33.0",
+    "google-cloud-firestore==2.34.2",
     "argon2-cffi==25.1.0",
     "setuptools>=84.2.1"
 ]
