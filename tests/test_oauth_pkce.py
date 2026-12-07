@@ -205,6 +205,22 @@ def test_oauth_authorization_code_pkce_flow(monkeypatch, signing_keypair, signin
     # TestClient exposes cookies via client.cookies
     refresh_cookie = token_resp.cookies.get("opteryx_refresh")
     assert refresh_cookie is not None
+    # A client_secret is refused outright rather than ignored: there is no
+    # record-level secret left for this endpoint to check, and silently
+    # accepting one would tell the caller its credential had been verified.
+    # Asserted before the successful refresh, so the success also shows the
+    # rejection did not consume the refresh token.
+    secret_resp = client.post(
+        "/oauth/token",
+        data={
+            "grant_type": "refresh_token",
+            "client_id": client_id,
+            "client_secret": "anything",
+        },
+    )
+    assert secret_resp.status_code == 400, secret_resp.text
+    assert "client_secret" in secret_resp.text
+
     # Perform refresh by sending the grant_type only; server will pick up cookie
     refresh_resp = client.post(
         "/oauth/token", data={"grant_type": "refresh_token", "client_id": client_id}

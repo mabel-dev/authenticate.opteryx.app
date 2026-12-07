@@ -24,7 +24,6 @@ from app.auth.refresh_tokens import create_oauth_refresh_token
 from app.auth.refresh_tokens import revoke_refresh_token
 from opteryx_shared_services.config import get_config
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
-from app.core import _check_client_secret_hash
 from app.core import _get_client_record
 from app.core import _get_firestore_client
 from app.core import create_access_token
@@ -261,18 +260,19 @@ def oauth_token(
                 f"OAuth token endpoint: provided client_id does not match refresh token - provided={client_id}, expected={client_id_from_token}"
             )
             raise HTTPException(status_code=401, detail="authentication failed")
-        # If client_secret provided, verify
+        # A client_secret is not a credential this endpoint can check any more:
+        # the record-level secret is gone, and `auth_tokens` is reached only by
+        # the client_credentials grant. Rejecting rather than ignoring one, so a
+        # caller is never led to believe a secret it sent was verified.
         if client_secret:
             validate_client_id(client_id_from_token)
-            secret_hash = rec.get("secret_hash")
-            salt = rec.get("salt")
-            if not secret_hash or not _check_client_secret_hash(
-                secret_hash, client_secret, salt=salt
-            ):
-                logger.warning(
-                    f"OAuth token endpoint: invalid client secret - client_id={client_id_from_token}"
-                )
-                raise HTTPException(status_code=401, detail="authentication failed")
+            logger.warning(
+                f"OAuth token endpoint: client_secret sent to refresh exchange - client_id={client_id_from_token}"
+            )
+            raise HTTPException(
+                status_code=400,
+                detail="client_secret is not accepted on the refresh_token grant",
+            )
         status = rec.get("status", "active")
         if status != "active":
             logger.warning(

@@ -183,54 +183,6 @@ def test_token_endpoint_client_credentials_with_pat(mock_keys, monkeypatch, sign
     assert j["token_type"] == "bearer"
 
 
-def test_token_endpoint_client_credentials_fallback(mock_keys, monkeypatch, signing_keypair):
-    """Test /token endpoint falls back to legacy client record when PAT fails."""
-    from app import client_credentials
-    from app import core
-
-    priv, pub, kid = mock_keys
-
-    client_id = "test_client"
-    client_secret = "test_secret"
-
-    # No PAT matches, so the route falls through to the legacy client record.
-    def _verify_none(cid, secret):
-        return None
-
-    patch_core_symbol(monkeypatch, "verify_any_credential", _verify_none)
-    monkeypatch.setattr("app.core._get_firestore_catalogs_client", lambda: None)
-    monkeypatch.setattr("app.core._lookup_billing_membership", lambda identity: None)
-
-    # Mock legacy client verification to succeed
-    fake_rec = {
-        "client_id": client_id,
-        "secret_hash": "legacy_hash",
-        "salt": None,
-        "scopes": ["read"],
-    }
-    patch_core_symbol(monkeypatch, "_get_client_record", lambda cid: fake_rec)
-    patch_core_symbol(
-        monkeypatch, "_check_client_secret_hash", lambda secret_hash, provided, salt=None: True
-    )
-
-    client = TestClient(service)
-    resp = client.post(
-        "/token",
-        data={
-            "grant_type": "client_credentials",
-            "client_id": client_id,
-            "client_secret": client_secret,
-        },
-    )
-
-    assert resp.status_code == 200, resp.text
-    j = resp.json()
-
-    assert "access_token" in j
-    # Should NOT have refresh_token for client_credentials grant
-    assert "refresh_token" not in j or j.get("refresh_token") is None
-
-
 def test_token_endpoint_unsupported_grant_type(mock_keys, signing_keypair):
     """Test /token endpoint rejects unsupported grant types."""
     client = TestClient(service)
@@ -245,3 +197,39 @@ def test_token_endpoint_unsupported_grant_type(mock_keys, signing_keypair):
 
     assert resp.status_code == 400
     assert "unsupported" in resp.text.lower() or "invalid" in resp.text.lower()
+
+
+def test_record_secret_hash_no_longer_authenticates(mock_keys, monkeypatch, signing_keypair):
+    """A client whose record carries a secret_hash but has no auth_tokens is refused.
+
+    This is the contract the removal of the legacy path establishes: the
+    `auth_tokens` subcollection is the only credential store for this grant, so
+    a leftover `secret_hash`/`salt` on the account record mints nothing.
+    """
+    client_id = "test_client"
+
+    patch_core_symbol(monkeypatch, "verify_any_credential", lambda cid, secret: None)
+    patch_core_symbol(
+        monkeypatch,
+        "_get_client_record",
+        lambda cid: {
+            "client_id": client_id,
+            "status": "active",
+            "secret_hash": "legacy_hash",
+            "salt": None,
+        },
+    )
+
+    client = TestClient(service)
+    resp = client.post(
+        "/token",
+        data={
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": "test_secret",
+        },
+    )
+
+    assert resp.status_code == 401, resp.text
+    assert resp.headers["WWW-Authenticate"] == 'Bearer error="invalid_client"'
+    assert "access_token" not in resp.json()

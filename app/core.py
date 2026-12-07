@@ -5,8 +5,6 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 from typing import Optional
 
-from argon2 import PasswordHasher
-from argon2.exceptions import VerifyMismatchError
 from fastapi import HTTPException
 from opteryx_shared_services.logging import get_logger
 
@@ -22,31 +20,8 @@ if TYPE_CHECKING:  # pragma: no cover - import only for typing
 logger = get_logger()
 logger.setLevel(5)
 
-_PH = PasswordHasher()
-
 ACCESS_TOKEN_EXPIRATION_MINUTES = 5
 ACCESS_TOKEN_EXPIRATION_SECONDS = ACCESS_TOKEN_EXPIRATION_MINUTES * 60
-
-
-def _check_client_secret_hash(secret_hash: str, provided: str, salt: Optional[str] = None) -> bool:
-    # If argon2 is present, try to verify. If a salt is provided, we expect the secret_hash
-    # to be `argon2.hash` of `salt + secret`.
-    if _PH is not None:
-        try:
-            if salt:
-                return _PH.verify(secret_hash, salt + str(provided))
-            return _PH.verify(secret_hash, str(provided))
-        except VerifyMismatchError:
-            return False
-        except Exception:
-            return False
-    try:
-        # fallback to constant-time compare of raw strings (not recommended)
-        if salt:
-            return hmac.compare_digest(str(secret_hash), str(salt + provided))
-        return hmac.compare_digest(str(secret_hash), str(provided))
-    except Exception:
-        return False
 
 
 def _detect_project() -> Optional[str]:
@@ -381,6 +356,34 @@ def get_authenticated_subject(authorization: Optional[str]) -> str:
         )
 
 
+def _entitlements_for_token(client_rec: dict, client_id: str, sub: str) -> list:
+    """Whose entitlements a token carries: the person's, or the client's.
+
+    A token minted for a client acting as itself (client credentials) carries
+    that client's entitlements. A token minted through an OAuth client for a
+    person who signed in (authorization code, refresh) has two parties, and
+    which one's entitlements it carries is a decision about trust:
+
+    - A FIRST-PARTY client - one of our own pages, marked `first_party: true`
+      on its record by app/scripts/create_oauth_client.py - carries the
+      PERSON's, the same as their Studio sign-in does. Without this an admin
+      signed in to fieldnotes reads platform data as if they were not one,
+      since odata decides `data_admin` from this claim alone.
+    - Any other client carries its own, as before: a third-party integration a
+      person authorises does not act with their admin rights.
+
+    Only `entitlement`. Scope stays the client's (it is the OAuth grant), and
+    policies and billing already follow the subject.
+    """
+    if sub != client_id and client_rec.get("first_party") is True:
+        person = _get_client_record(sub) or {}
+        # A suspended or disabled person's rights do not ride along.
+        if person.get("status", "active") != "active":
+            return []
+        return list(person.get("entitlements", []))
+    return list(client_rec.get("entitlements", []))
+
+
 def create_access_token(
     client_id: str,
     base_url: str,
@@ -480,6 +483,8 @@ def create_access_token(
     billing_eligible_at = membership.get("eligible_at") if membership else None
     billing_role = membership.get("role") if membership else None
 
+    entitlement = ",".join(_entitlements_for_token(rec, client_id, sub))
+
     payload = {
         "sub": sub,
         "iss": base_url,
@@ -490,7 +495,7 @@ def create_access_token(
         "billing_account": billing_account,
         "billing_eligible_at": billing_eligible_at,
         "billing_role": billing_role,
-        "entitlement": ",".join(rec.get("entitlements", [])),
+        "entitlement": entitlement,
         "policies": policies or [],
     }
 
@@ -590,7 +595,6 @@ def create_user_access_token(
 
 
 __all__ = [
-    "_check_client_secret_hash",
     "_get_client_record",
     "_get_firestore_client",
     "_get_firestore_catalogs_client",

@@ -1,9 +1,7 @@
 from fastapi import APIRouter
 from fastapi import Form
 from fastapi import HTTPException
-from fastapi import Query
 from fastapi import Request
-from fastapi.responses import JSONResponse
 from opteryx_shared_services.logging import get_logger
 from pydantic import BaseModel
 
@@ -14,12 +12,9 @@ from app.audit import METHOD_REFRESH
 from app.audit import METHOD_TOKEN_EXCHANGE
 from app.audit import emit_sign_in
 from app.audit import emit_sign_in_failure
-from app.firestore_paths import client_ref
 from app.auth.refresh_tokens import rotate_refresh_token
 from app.core import ACCESS_TOKEN_EXPIRATION_SECONDS
-from app.core import _check_client_secret_hash
 from app.core import _get_client_record
-from app.core import _get_accounts_firestore_client
 from app.core import create_access_token
 from app.core import create_user_access_token
 from app.docs import docs_metadata
@@ -112,11 +107,10 @@ def token_endpoint(
     refresh_token: str = Form(None),
     subject_token: str = Form(None),
     subject_token_type: str = Form(SUBJECT_TOKEN_TYPE_JWT),
-    set_cookie: bool = Query(False),
 ):
     """OAuth2 token endpoint supporting client_credentials, refresh_token and token-exchange grants.
 
-    For client_credentials: requires client_id and client_secret (PAT or legacy)
+    For client_credentials: requires client_id and a secret stored in auth_tokens
     For refresh_token: requires refresh_token parameter
     For token-exchange: requires subject_token, a workload OIDC token from a
         registered federated credential (see app/federated_credentials.py)
@@ -195,7 +189,8 @@ def token_endpoint(
         credential_data = client_credentials.verify_any_credential(client_id, client_secret)
 
         if not credential_data:
-            # Fall back to legacy client record verification
+            # No stored credential matched. The record is still read, so that an
+            # unknown client and a deactivated one keep their distinct answers.
             rec = _get_client_record(client_id)
             if not rec:
                 logger.warning(f"Token endpoint: client not found - client_id={client_id}")
@@ -219,64 +214,21 @@ def token_endpoint(
                     detail=f"account status '{status}' does not permit authentication",
                 )
 
-            secret_hash = rec.get("secret_hash")
-            salt = rec.get("salt")
-            if not secret_hash or not _check_client_secret_hash(
-                secret_hash, client_secret, salt=salt
-            ):
-                logger.warning(f"Token endpoint: invalid client secret - client_id={client_id}")
-                emit_sign_in_failure(
-                    METHOD_CLIENT_CREDENTIALS, reason="bad_secret", client_id=client_id
-                )
-                raise HTTPException(
-                    status_code=401,
-                    detail="authentication failed",
-                    headers={"WWW-Authenticate": 'Bearer error="invalid_client"'},
-                )
-
-            # Legacy flow: use create_access_token
-            base_url = "https://authenticate.opteryx.app"
-            token, kid = create_access_token(client_id, base_url)
-
-            emit_sign_in(client_id, METHOD_CLIENT_CREDENTIALS, detail={"credential": "legacy"})
-
-            # Update last authenticated timestamp
-            try:
-                from google.cloud import firestore as _firestore
-
-                ts = _firestore.SERVER_TIMESTAMP
-                db = _get_accounts_firestore_client()
-                try:
-                    client_ref(db, client_id).update(
-                        {"last_authenticated_at": ts}
-                    )
-                except Exception as exc:
-                    logger.debug(
-                        "Failed to update last_authenticated_at for client %s: %s", client_id, exc
-                    )
-            except Exception as exc:
-                logger.debug("Failed to set last_authenticated_at: %s", exc)
-
-            if set_cookie:
-                response = JSONResponse({"okay": True})
-                response.set_cookie(
-                    domain="opteryx.app",
-                    key="opteryx_token",
-                    value=token,
-                    httponly=True,
-                    secure=True,
-                    samesite="lax",
-                    expires=ACCESS_TOKEN_EXPIRATION_SECONDS,
-                    path="/",
-                )
-                return response
-
-            return {
-                "access_token": token,
-                "expires_in": ACCESS_TOKEN_EXPIRATION_SECONDS,
-                "kid": kid,
-            }
-
+            # There is no record-level secret to fall back on any more: the
+            # `auth_tokens` subcollection is the only credential store for the
+            # client_credentials grant. A client that exists and is active but
+            # has no stored credential matching the secret is refused here with
+            # the same opaque 401 a wrong secret gets - the caller does not get
+            # to learn which of the two it was.
+            logger.warning(f"Token endpoint: no stored credential matched - client_id={client_id}")
+            emit_sign_in_failure(
+                METHOD_CLIENT_CREDENTIALS, reason="no_stored_credential", client_id=client_id
+            )
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={"WWW-Authenticate": 'Bearer error="invalid_client"'},
+            )
         # PAT flow: credential verified
         emit_sign_in(client_id, METHOD_CLIENT_CREDENTIALS, detail={"credential": "pat"})
         return _mint_machine_token(client_id)

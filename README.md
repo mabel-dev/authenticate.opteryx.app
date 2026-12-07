@@ -651,7 +651,7 @@ Content-Type: application/x-www-form-urlencoded
 |------|------|----------|-------------|
 | grant_type | string | yes | Must be "client_credentials" |
 | client_id | string | yes | Client identifier |
-| client_secret | string | yes | PAT secret or legacy client secret |
+| client_secret | string | yes | A secret stored in the client's `auth_tokens` (PAT or client secret) |
 
 **Example Request:**
 ```bash
@@ -668,6 +668,12 @@ curl -X POST https://authenticate.opteryx.app/token \
   "expires_in": 300
 }
 ```
+
+The only credential store for this grant is the client's `auth_tokens`
+subcollection. A `secret_hash` on the account record itself authenticates
+nothing: a client with no matching entry in `auth_tokens` is refused with
+`401 authentication failed` and `WWW-Authenticate: Bearer error="invalid_client"`,
+the same answer a wrong secret gets.
 
 ---
 
@@ -1148,7 +1154,7 @@ here.
 
 ### Authentication & Authorization
 
-- **Argon2 Password Hashing**: All client secrets and PATs are hashed using Argon2id with secure defaults
+- **Argon2 Password Hashing**: All PATs and client secrets in `auth_tokens` are hashed using Argon2id with secure defaults
 - **Short-lived Access Tokens**: 5-minute lifetime reduces exposure window
 - **Refresh Token Rotation**: New refresh token issued on each use; old token becomes invalid
 - **Reuse Detection**: Sequence numbers detect token replay attacks; all user tokens revoked on compromise
