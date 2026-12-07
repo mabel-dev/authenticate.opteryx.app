@@ -916,24 +916,6 @@
   },
   "components": {
     "schemas": {
-      "Body_admin_reset_v1_admin_reset_post": {
-        "properties": {
-          "client_id": {
-            "type": "string",
-            "title": "Client Id"
-          },
-          "new_secret": {
-            "type": "string",
-            "title": "New Secret"
-          }
-        },
-        "type": "object",
-        "required": [
-          "client_id",
-          "new_secret"
-        ],
-        "title": "Body_admin_reset_v1_admin_reset_post"
-      },
       "Body_admin_set_status_v1_admin_clients__client_id__status_patch": {
         "properties": {
           "status": {

@@ -76,7 +76,7 @@ def test_build_openapi_filters_non_public_routes():
 
 # FastAPI wraps an included router in a lazy `_IncludedRouter`; the old per-route
 # filter passed it through whole and published every `public=False` route.
-INTERNAL = "/v1/admin/reset"
+INTERNAL = "/v1/admin/clients/{client_id}/status"
 
 
 def test_public_export_omits_non_public_routes():
