@@ -34,7 +34,12 @@ async def lifespan(app: FastAPI):
     yield
 
 
-service = FastAPI(title="Opteryx Auth Service", default_response_class=JSONResponse, lifespan=lifespan)
+service = FastAPI(
+    title="Opteryx Auth Service",
+    servers=[{"url": "https://authenticate.opteryx.app"}],
+    default_response_class=JSONResponse,
+    lifespan=lifespan,
+)
 
 # Configure CORS (reads from environment variables)
 configure_cors(service)

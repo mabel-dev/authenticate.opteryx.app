@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import sys
 
@@ -92,3 +93,23 @@ def test_all_export_keeps_them_and_never_leaks_the_flag():
     for path_item in paths.values():
         for operation in path_item.values():
             assert export_module.DOCS_PUBLIC_FLAG not in operation
+
+
+def test_export_documents_auth_and_server():
+    schema = _load_export_module()._build_openapi(service, "public")
+    assert schema["servers"] == [{"url": "https://authenticate.opteryx.app"}]
+    assert set(schema["components"]["securitySchemes"]) == {"BearerAuth"}
+
+    me = schema["paths"]["/me"]["get"]
+    assert me["security"] == [{"BearerAuth": []}]
+    assert "parameters" not in me
+
+    creds = schema["paths"]["/clients/{client_id}/credentials"]["get"]
+    assert creds["security"] == [{"BearerAuth": []}]
+    assert [p["name"] for p in creds["parameters"]] == ["client_id"]
+    assert "AdminToken" not in json.dumps(schema)
+
+    internal = _load_export_module()._build_openapi(service, "all")
+    assert "AdminToken" in internal["components"]["securitySchemes"]
+
+    assert "security" not in schema["paths"]["/jwks"]["get"]

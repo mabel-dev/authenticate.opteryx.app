@@ -63,6 +63,11 @@
       "**Tokens are bearer, not sessions.** There's no separate \"login\" call — holding a valid `access_token` is what authenticates every request to Upload, Jobs, and Policy."
     ]
   },
+  "servers": [
+    {
+      "url": "https://authenticate.opteryx.app"
+    }
+  ],
   "paths": {
     "/jwks": {
       "get": {
@@ -144,38 +149,6 @@
               "title": "Client Id"
             },
             "description": "Client identifier"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "x-admin-token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "requestBody": {
@@ -209,7 +182,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AdminToken": []
+          }
+        ]
       },
       "get": {
         "tags": [
@@ -229,38 +210,6 @@
               "title": "Client Id"
             },
             "description": "Client identifier"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "x-admin-token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -288,7 +237,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AdminToken": []
+          }
+        ]
       }
     },
     "/clients/{client_id}/federated-credentials": {
@@ -310,38 +267,6 @@
               "title": "Client Id"
             },
             "description": "Client identifier"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "x-admin-token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "requestBody": {
@@ -375,7 +300,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AdminToken": []
+          }
+        ]
       }
     },
     "/clients/{client_id}/credentials/{credential_id}": {
@@ -408,38 +341,6 @@
               "title": "Credential Id"
             },
             "description": "Credential ID to revoke"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "x-admin-token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -461,7 +362,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AdminToken": []
+          }
+        ]
       }
     },
     "/service-accounts": {
@@ -472,24 +381,6 @@
         "summary": "Create a service account",
         "description": "Creates a machine principal on the caller's billing account. Requires an active billing account; the service account is billed to it, belongs to it, and stays visible to its members after the creator leaves. The caller becomes the initial contact.",
         "operationId": "create_service_account_service_accounts_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -521,7 +412,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       },
       "get": {
         "tags": [
@@ -530,24 +426,6 @@
         "summary": "List service accounts",
         "description": "Lists every service account on the caller's billing account - not just the ones the caller created. A service account belongs to the account that pays for it, so it stays visible and manageable when the person who made it moves on.",
         "operationId": "list_service_accounts_service_accounts_get",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -573,7 +451,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     },
     "/service-accounts.csv": {
@@ -584,24 +467,6 @@
         "summary": "Export service accounts",
         "description": "CSV of every service account on the billing account and every credential attached to it - one row per credential, so an account with three tokens appears on three rows and one with none appears on a single row with the credential columns empty. For managing machine identities off-platform: rotation reviews, access reviews, and finding the bots nobody owns. billing_admin only.",
         "operationId": "export_service_accounts_service_accounts_csv_get",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "CSV export of service accounts and their credentials.",
@@ -627,7 +492,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     },
     "/service-accounts/{client_id}": {
@@ -649,38 +519,6 @@
               "title": "Client Id"
             },
             "description": "Service account identifier"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "x-admin-token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "requestBody": {
@@ -714,7 +552,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AdminToken": []
+          }
+        ]
       },
       "get": {
         "tags": [
@@ -734,38 +580,6 @@
               "title": "Client Id"
             },
             "description": "Service account identifier"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "x-admin-token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -789,7 +603,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AdminToken": []
+          }
+        ]
       },
       "delete": {
         "tags": [
@@ -809,38 +631,6 @@
               "title": "Client Id"
             },
             "description": "Service account identifier"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "x-admin-token",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Admin-Token"
-            }
           }
         ],
         "responses": {
@@ -862,7 +652,15 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "AdminToken": []
+          }
+        ]
       }
     },
     "/me": {
@@ -873,24 +671,6 @@
         "summary": "Get current user",
         "description": "Validates the bearer token and returns the caller identity, billing account and token scope details.",
         "operationId": "get_current_user_me_get",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -910,7 +690,12 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
       }
     }
   },
@@ -1707,6 +1492,18 @@
           "type"
         ],
         "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "AdminToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Admin-Token"
+      },
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
       }
     }
   }
