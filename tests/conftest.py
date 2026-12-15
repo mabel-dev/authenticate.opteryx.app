@@ -102,19 +102,25 @@ def _no_live_gcp(monkeypatch):
 
         return _boom
 
-    from app import core
+    from app import core  # noqa: F401 - imported so every binding below exists
     from app import secret_store
 
     monkeypatch.setattr(
         secret_store, "get_secret_backend", _refuse("secret_store.get_secret_backend")
     )
     monkeypatch.setattr(secret_store, "_detect_project", lambda: None)
+    # Refused in every `app.*` module that binds them, not only in `app.core`:
+    # a module that did `from app.core import _get_accounts_firestore_client`
+    # holds its own reference, and patching `app.core` alone left that one
+    # live. `app.auth.refresh_tokens` is such a module, so the Microsoft
+    # callback tests wrote refresh tokens to the real accounts database on any
+    # machine with Application Default Credentials, and failed only on CI.
     for accessor in (
         "_get_firestore_client",
         "_get_accounts_firestore_client",
         "_get_firestore_catalogs_client",
     ):
-        monkeypatch.setattr(core, accessor, _refuse(f"core.{accessor}"))
+        patch_core_symbol(monkeypatch, accessor, _refuse(f"core.{accessor}"))
 
 
 def patch_core_symbol(monkeypatch, name: str, value) -> None:

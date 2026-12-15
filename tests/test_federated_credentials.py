@@ -30,6 +30,7 @@ from app import keys  # noqa: E402
 AUDIENCE = fc.DEFAULT_AUDIENCE
 REPOSITORY = "mabel-dev/opteryx-core"
 REPOSITORY_ID = "123456789"
+OWNER_ID = "41762319"
 WORKFLOW_REF = f"{REPOSITORY}/.github/workflows/scan.yaml@refs/heads/main"
 
 # One 2048-bit keypair for the whole module - generating them is the slowest
@@ -83,6 +84,7 @@ def github_token(
         "repository": repository,
         "repository_id": repository_id,
         "repository_owner": repository.split("/")[0],
+        "repository_owner_id": OWNER_ID,
         "job_workflow_ref": job_workflow_ref,
         "workflow": "scan",
         "ref": "refs/heads/main",
@@ -556,6 +558,127 @@ def test_a_pat_cannot_be_presented_as_a_binding(monkeypatch):
     use_bindings(monkeypatch, pat)
 
     assert fc.find_credential(verify_token_for_github(github_token())) is None
+
+
+# Org-wide GitHub bindings --------------------------------------------------
+#
+# One binding for every repository an organization owns. The questions: it
+# matches on the owner's id and never its login, a repository binding still
+# wins, and the pins that keep it to one branch hold.
+
+
+def org_binding(**kwargs) -> FakeDoc:
+    kwargs.setdefault("doc_id", "org-cred")
+    kwargs.setdefault("client_id", "org-uploader")
+    return binding(provider=fc.PROVIDER_GITHUB_ORG, subject=OWNER_ID, label="mabel-dev", **kwargs)
+
+
+def test_org_binding_covers_any_repository_the_org_owns(monkeypatch):
+    db = use_bindings(monkeypatch, org_binding())
+
+    for repository_id in ("123456789", "555555555"):
+        claims = verify_token_for_github(github_token(repository_id=repository_id))
+        client_id, cred_id, _ = fc.find_credential(claims)
+        assert (client_id, cred_id) == ("org-uploader", "org-cred")
+
+    # Looked up by repository first, then by owner id, never by a name.
+    assert ("federation_key", "==", f"github-org:{OWNER_ID}") in db.group.filters
+    assert all("mabel-dev" not in str(value) for _, _, value in db.group.filters)
+
+
+def test_org_binding_ignores_another_owner(monkeypatch):
+    use_bindings(monkeypatch, org_binding())
+
+    claims = verify_token_for_github(
+        github_token(repository="someone/else", repository_owner_id="99999999")
+    )
+
+    assert fc.find_credential(claims) is None
+
+
+def test_org_binding_ignores_a_renamed_orgs_old_login(monkeypatch):
+    """Whoever takes the freed login has a new id, and gets nothing."""
+    use_bindings(monkeypatch, org_binding())
+
+    claims = verify_token_for_github(
+        github_token(repository="mabel-dev/new", repository_owner_id="88888888")
+    )
+
+    assert fc.find_credential(claims) is None
+
+
+def test_repository_binding_beats_the_org_binding(monkeypatch):
+    db = use_bindings(monkeypatch, org_binding(), binding())
+
+    client_id, cred_id, _ = fc.find_credential(verify_token_for_github(github_token()))
+
+    assert (client_id, cred_id) == ("scan-uploader", "cred-1")
+    # The org binding was never looked up.
+    assert db.group.filters == [("federation_key", "==", f"github:{REPOSITORY_ID}")]
+
+
+def test_org_binding_is_used_when_the_repository_binding_does_not_match(monkeypatch):
+    use_bindings(
+        monkeypatch,
+        org_binding(),
+        binding(constraints={"ref": "refs/heads/release"}),
+    )
+
+    client_id, _, _ = fc.find_credential(verify_token_for_github(github_token()))
+
+    assert client_id == "org-uploader"
+
+
+def test_org_binding_pinned_to_main_refuses_other_branches(monkeypatch):
+    use_bindings(monkeypatch, org_binding(constraints={"ref": "refs/heads/main"}))
+
+    assert fc.find_credential(verify_token_for_github(github_token())) is not None
+    feature = verify_token_for_github(github_token(ref="refs/heads/feature"))
+    assert fc.find_credential(feature) is None
+
+
+def test_org_binding_without_the_owner_claim_matches_nothing(monkeypatch):
+    use_bindings(monkeypatch, org_binding())
+
+    claims = verify_token_for_github(github_token(repository_owner_id=""))
+
+    assert fc.find_credential(claims) is None
+
+
+def test_register_an_org_binding(monkeypatch):
+    written = {}
+
+    class Ref:
+        def set(self, data):
+            written.update(data)
+
+    monkeypatch.setattr(fc, "auth_token_ref", lambda db, client_id, cred_id: Ref())
+    monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: object())
+
+    fc.register_credential(
+        "org-uploader", fc.PROVIDER_GITHUB_ORG, OWNER_ID, label="mabel-dev",
+        constraints={"ref": "refs/heads/main"},
+    )
+
+    assert written["federation_key"] == f"github-org:{OWNER_ID}"
+    assert written["type"] == "github-org-oidc"
+    assert written["constraints"] == {"ref": "refs/heads/main"}
+
+
+def test_register_rejects_an_org_login_in_place_of_its_id(monkeypatch):
+    monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: object())
+
+    with pytest.raises(ValueError, match="numeric GitHub organization or user id"):
+        fc.register_credential("org-uploader", fc.PROVIDER_GITHUB_ORG, "mabel-dev")
+
+
+def test_github_tokens_verify_once_whichever_binding_they_use():
+    assert [p.name for p in fc._BY_ISSUER[fc.GITHUB_ISSUER]] == [
+        fc.PROVIDER_GITHUB,
+        fc.PROVIDER_GITHUB_ORG,
+    ]
+    claims = fc.verify_subject_token(github_token())
+    assert claims["repository_owner_id"] == OWNER_ID
 
 
 # Google -------------------------------------------------------------------

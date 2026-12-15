@@ -134,6 +134,10 @@ def ms(monkeypatch):
     # Don't let a real secret store answer for the tenant.
     monkeypatch.setattr("app.secret_store.get_secret_value", lambda name: None)
     _secrets.clear_cache()
+    # The callback also mints a refresh token, which writes to Firestore.
+    patch_core_symbol(
+        monkeypatch, "create_refresh_token", lambda *a, **kw: ("fake-refresh", 3600)
+    )
     patch_core_symbol(
         monkeypatch,
         "create_access_token",
