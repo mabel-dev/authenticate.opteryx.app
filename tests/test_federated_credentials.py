@@ -470,9 +470,13 @@ def test_find_resolves_a_registered_repository(monkeypatch):
     assert resolved is not None
     client_id, cred_id, _ = resolved
     assert (client_id, cred_id) == ("scan-uploader", "cred-1")
-    # Matched on the immutable id, never the name.
-    assert db.group.filters == [("federation_key", "==", f"github:{REPOSITORY_ID}")]
-    assert db.collection_group_names == ["auth_tokens"]
+    # Matched on the immutable ids, never the names: the repository's, and
+    # the owner's (so an org binding on another client would be seen).
+    assert db.group.filters == [
+        ("federation_key", "==", f"github:{REPOSITORY_ID}"),
+        ("federation_key", "==", f"github-org:{OWNER_ID}"),
+    ]
+    assert set(db.collection_group_names) == {"auth_tokens"}
 
 
 def test_find_returns_none_for_an_unregistered_repository(monkeypatch):
@@ -512,21 +516,78 @@ def test_find_rejects_another_workflow_in_a_pinned_repository(monkeypatch):
 
 
 def test_find_prefers_the_workflow_pinned_binding(monkeypatch):
-    """A repo-wide and a workflow-pinned binding both match; the narrower one
-    is the record an operator deliberately wrote, so its grants win."""
+    """A repo-wide and a workflow-pinned binding on one client both match; the
+    narrower one is the record its owner deliberately wrote, so it wins."""
     use_bindings(
         monkeypatch,
-        binding(doc_id="wide", client_id="wide-client"),
-        binding(
-            doc_id="pinned",
-            client_id="pinned-client",
-            constraints={"job_workflow_ref": WORKFLOW_REF},
-        ),
+        binding(doc_id="wide"),
+        binding(doc_id="pinned", constraints={"job_workflow_ref": WORKFLOW_REF}),
     )
 
     client_id, cred_id, _ = fc.find_credential(verify_token_for_github(github_token()))
 
-    assert (client_id, cred_id) == ("pinned-client", "pinned")
+    assert (client_id, cred_id) == ("scan-uploader", "pinned")
+
+
+# Bindings on more than one client -------------------------------------------
+#
+# Repository and org ids are public, so anyone can register a binding for a
+# workload they do not own. Such a binding must never take that workload's
+# token: when bindings on two clients match and the caller has not named one,
+# the exchange is refused instead of picking the narrower or more specific.
+
+
+def test_bindings_on_two_clients_are_refused(monkeypatch):
+    use_bindings(
+        monkeypatch,
+        binding(doc_id="owner", client_id="owner-client"),
+        binding(
+            doc_id="squatter",
+            client_id="squatter-client",
+            constraints={"job_workflow_ref": WORKFLOW_REF},
+        ),
+    )
+
+    with pytest.raises(fc.FederatedCredentialError) as excinfo:
+        fc.find_credential(verify_token_for_github(github_token()))
+
+    assert excinfo.value.reason == "ambiguous_binding"
+
+
+def test_naming_the_client_picks_its_binding(monkeypatch):
+    use_bindings(
+        monkeypatch,
+        binding(doc_id="owner", client_id="owner-client"),
+        binding(
+            doc_id="squatter",
+            client_id="squatter-client",
+            constraints={"job_workflow_ref": WORKFLOW_REF},
+        ),
+    )
+    claims = verify_token_for_github(github_token())
+
+    assert fc.find_credential(claims, client_id="owner-client")[:2] == ("owner-client", "owner")
+    # Client ids are matched without regard to case, as at sign-in.
+    assert fc.find_credential(claims, client_id="Owner-Client")[0] == "owner-client"
+
+
+def test_naming_a_client_with_no_matching_binding_finds_nothing(monkeypatch):
+    use_bindings(monkeypatch, binding(client_id="owner-client"))
+
+    claims = verify_token_for_github(github_token())
+
+    assert fc.find_credential(claims, client_id="someone-else") is None
+
+
+def test_a_squatted_org_binding_cannot_take_a_repositorys_token(monkeypatch):
+    """A stranger binds the owner's org to their own client; the owner's
+    repository binding no longer silently wins or loses: the caller must say."""
+    use_bindings(monkeypatch, binding(client_id="owner-client"), org_binding(client_id="squatter"))
+    claims = verify_token_for_github(github_token())
+
+    with pytest.raises(fc.FederatedCredentialError):
+        fc.find_credential(claims)
+    assert fc.find_credential(claims, client_id="owner-client")[0] == "owner-client"
 
 
 def test_find_rejects_an_expired_binding(monkeypatch):
@@ -608,16 +669,17 @@ def test_org_binding_ignores_a_renamed_orgs_old_login(monkeypatch):
 
 
 def test_repository_binding_beats_the_org_binding(monkeypatch):
-    db = use_bindings(monkeypatch, org_binding(), binding())
+    """On one client: the repository binding is the narrower record."""
+    use_bindings(monkeypatch, org_binding(client_id="scan-uploader"), binding())
 
     client_id, cred_id, _ = fc.find_credential(verify_token_for_github(github_token()))
 
     assert (client_id, cred_id) == ("scan-uploader", "cred-1")
-    # The org binding was never looked up.
-    assert db.group.filters == [("federation_key", "==", f"github:{REPOSITORY_ID}")]
 
 
 def test_org_binding_is_used_when_the_repository_binding_does_not_match(monkeypatch):
+    """A repository binding that refuses this run does not make the match
+    ambiguous: only bindings that accept the token count."""
     use_bindings(
         monkeypatch,
         org_binding(),
@@ -656,7 +718,10 @@ def test_register_an_org_binding(monkeypatch):
     monkeypatch.setattr(fc, "_get_accounts_firestore_client", lambda: object())
 
     fc.register_credential(
-        "org-uploader", fc.PROVIDER_GITHUB_ORG, OWNER_ID, label="mabel-dev",
+        "org-uploader",
+        fc.PROVIDER_GITHUB_ORG,
+        OWNER_ID,
+        label="mabel-dev",
         constraints={"ref": "refs/heads/main"},
     )
 

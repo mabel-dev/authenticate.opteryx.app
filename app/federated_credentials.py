@@ -14,7 +14,10 @@ its own code path:
 - **GitHub Actions, org-wide** (same issuer) - a workflow run in any
   repository one GitHub organization or user owns, so a customer with forty
   repositories registers one binding rather than forty. A repository binding
-  that also matches wins over it.
+  on the same client that also matches wins over it.
+
+Bindings on more than one client matching one workload is refused unless the
+caller names its client: see `find_credential`.
 - **Google** (`accounts.google.com`) - a GCP service account, as presented by
   a Cloud Run service, a GCE VM, a Cloud Function, or anything else that can
   reach the metadata server.
@@ -598,16 +601,34 @@ def _matching_bindings(db, provider: Provider, claims: dict) -> list:
     return candidates
 
 
-def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
+def _owner(doc) -> str:
+    """The client a binding document belongs to: `clients/{client_id}/auth_tokens/{id}`."""
+    return doc.reference.parent.parent.id
+
+
+def find_credential(
+    claims: dict, client_id: Optional[str] = None
+) -> Optional[tuple[str, str, dict]]:
     """Resolve verified claims to the binding that accepts them.
 
     Returns (client_id, credential_id, credential_metadata), or None when the
     workload has no binding or none of its bindings match.
 
-    The issuer's providers are tried most specific first, and the first that
-    has a matching binding decides: a binding for this one repository beats
-    one for the whole org, and an org binding is only looked up when no
-    repository binding matches.
+    Every kind of binding the issuer offers is looked up (for GitHub, the
+    repository's and the owning org's). With `client_id`, only that client's
+    bindings count. Without it, the matching bindings must all belong to one
+    client, or the exchange is refused (`ambiguous_binding`).
+
+    The refusal is the point. Repository and org ids are public, so anyone can
+    register a binding for somebody else's repository or org on their own
+    client. If the most specific or most pinned binding simply won, such a
+    binding could take over that workload's token, and its uploads would land
+    in the stranger's account. Refusing turns that into a visible failure, and
+    a caller that names its client is never affected.
+
+    Among one client's bindings, a repository binding beats an org binding,
+    and then the binding with the most pins wins: those are the records its
+    owner deliberately narrowed, so their scopes and permissions apply.
     """
     providers = _BY_ISSUER.get(claims.get("iss"))
     if not providers:
@@ -615,28 +636,33 @@ def find_credential(claims: dict) -> Optional[tuple[str, str, dict]]:
 
     db = _get_accounts_firestore_client()
     candidates = []
-    for provider in providers:
-        candidates = _matching_bindings(db, provider, claims)
-        if candidates:
-            break
+    for rank, provider in enumerate(providers):
+        for doc, data in _matching_bindings(db, provider, claims):
+            candidates.append((rank, doc, data))
+
+    if client_id:
+        wanted = client_id.lower()
+        candidates = [c for c in candidates if _owner(c[1]).lower() == wanted]
 
     if not candidates:
         return None
 
-    # A binding that pins claims beats one that does not: if an operator has
-    # narrowed a workload to one workflow file, that record's scopes and
-    # permissions are the ones they meant to apply. Most pins first.
-    candidates.sort(key=lambda item: len(item[1].get("constraints") or {}), reverse=True)
-    doc, data = candidates[0]
+    owners = sorted({_owner(doc) for _, doc, _ in candidates})
+    if len(owners) > 1:
+        raise FederatedCredentialError(
+            "ambiguous_binding",
+            f"bindings on {len(owners)} clients match; the caller must name one with client_id",
+        )
 
-    client_id = doc.reference.parent.parent.id
+    candidates.sort(key=lambda c: (c[0], -len(c[2].get("constraints") or {})))
+    _, doc, data = candidates[0]
 
     try:
         doc.reference.update({"last_used_at": _now()})
     except Exception:
         pass  # Non-critical
 
-    return client_id, doc.id, data
+    return _owner(doc), doc.id, data
 
 
 def revoke_credential(client_id: str, cred_id: str) -> bool:
