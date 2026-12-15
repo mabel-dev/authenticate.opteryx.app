@@ -166,6 +166,10 @@ def test_microsoft_callback_token_exchange_success(monkeypatch):
     # Monkeypatch create_access_token to avoid dependence on Firestore internals
     # `create_access_token` is imported inside the callback, so it never
     # becomes an attribute of `app.routes.auth`; patch it where it is defined.
+    # The callback also mints a refresh token, which writes to Firestore.
+    patch_core_symbol(
+        monkeypatch, "create_refresh_token", lambda *a, **kw: ("fake-refresh", 3600)
+    )
     patch_core_symbol(
         monkeypatch,
         "create_access_token",
@@ -308,6 +312,10 @@ def test_microsoft_callback_id_token_fallback(monkeypatch):
     monkeypatch.setattr("app.core._get_accounts_firestore_client", lambda: FakeDB())
     # `create_access_token` is imported inside the callback, so it never
     # becomes an attribute of `app.routes.auth`; patch it where it is defined.
+    # The callback also mints a refresh token, which writes to Firestore.
+    patch_core_symbol(
+        monkeypatch, "create_refresh_token", lambda *a, **kw: ("fake-refresh", 3600)
+    )
     patch_core_symbol(
         monkeypatch,
         "create_access_token",
