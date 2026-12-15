@@ -125,6 +125,29 @@ def test_workflow_pinned_binding_rejects_another_workflow(monkeypatch):
     assert response.status_code == 401
 
 
+def test_bindings_on_two_clients_are_refused_unless_the_caller_names_one(monkeypatch):
+    use_bindings(
+        monkeypatch,
+        binding(doc_id="owner", client_id=CLIENT_ID),
+        binding(
+            doc_id="squatter", client_id="squatter", constraints={"job_workflow_ref": WORKFLOW_REF}
+        ),
+    )
+
+    refused = exchange(github_token())
+    assert refused.status_code == 401
+    assert refused.json()["detail"] == "authentication failed"
+
+    named = exchange(github_token(), client_id=CLIENT_ID)
+    assert named.status_code == 200, named.text
+
+
+def test_naming_a_client_the_workload_is_not_bound_to_is_refused(monkeypatch):
+    use_bindings(monkeypatch, binding(client_id=CLIENT_ID))
+
+    assert exchange(github_token(), client_id="someone-else").status_code == 401
+
+
 def test_unregistered_repository_is_rejected(monkeypatch):
     """A correctly signed token from any other repository on GitHub."""
     use_bindings(monkeypatch, binding(client_id=CLIENT_ID))

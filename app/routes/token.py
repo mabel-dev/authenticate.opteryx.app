@@ -113,7 +113,9 @@ def token_endpoint(
     For client_credentials: requires client_id and a secret stored in auth_tokens
     For refresh_token: requires refresh_token parameter
     For token-exchange: requires subject_token, a workload OIDC token from a
-        registered federated credential (see app/federated_credentials.py)
+        registered federated credential (see app/federated_credentials.py). client_id is optional: sent,
+        only that client's bindings count; omitted, bindings on more than one
+        client matching the workload are refused
     """
     # Handle refresh_token grant
     if grant_type == "refresh_token":
@@ -261,13 +263,31 @@ def token_endpoint(
                 headers={"WWW-Authenticate": 'Bearer error="invalid_grant"'},
             )
 
-        binding = federated_credentials.find_credential(claims)
+        # `client_id` is optional here. Sent, it says which client the caller
+        # expects, and only that client's bindings count; without it, bindings
+        # on two clients matching the same workload is refused rather than
+        # guessed between.
+        try:
+            binding = federated_credentials.find_credential(claims, client_id=client_id or None)
+        except FederatedCredentialError as exc:
+            logger.warning(
+                f"Token endpoint: federated exchange refused - reason={exc.reason}, error={exc}, "
+                f"iss={claims.get('iss')}, repository_id={claims.get('repository_id')}, "
+                f"repository_owner_id={claims.get('repository_owner_id')}"
+            )
+            emit_sign_in_failure(METHOD_TOKEN_EXCHANGE, reason=exc.reason)
+            raise HTTPException(
+                status_code=401,
+                detail="authentication failed",
+                headers={"WWW-Authenticate": 'Bearer error="invalid_grant"'},
+            )
         if binding is None:
             logger.warning(
                 "Token endpoint: no federated credential registered - "
                 f"iss={claims.get('iss')}, sub={claims.get('sub')}, "
                 f"repository_id={claims.get('repository_id')}, "
-                f"email={claims.get('email')}"
+                f"repository_owner_id={claims.get('repository_owner_id')}, "
+                f"email={claims.get('email')}, client_id={client_id}"
             )
             emit_sign_in_failure(METHOD_TOKEN_EXCHANGE, reason="no_binding")
             raise HTTPException(
