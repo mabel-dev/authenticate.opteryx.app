@@ -159,14 +159,18 @@ class CredentialMetadata(BaseModel):
 class RegisterFederatedCredentialRequest(BaseModel):
     provider: str = Field(
         "github",
-        description="The OIDC provider the workload authenticates with: 'github' or 'google'.",
+        description=(
+            "The OIDC provider the workload authenticates with: 'github' (one repository), "
+            "'github-org' (every repository one GitHub organization or user owns) or 'google'."
+        ),
     )
     subject: str = Field(
         ...,
         description=(
             "The provider's immutable identifier for the workload. For 'github', the "
             "numeric repository id (the `repository_id` claim) - not `owner/name`. For "
-            "'google', the service account's numeric unique id (its `sub` claim) - not "
+            "'github-org', the numeric organization or user id (the `repository_owner_id` "
+            "claim) - not its login. For 'google', the service account's numeric unique id (its `sub` claim) - not "
             "its email. Names are recycled after a rename, transfer, or a delete and "
             "recreate; these ids are not."
         ),
@@ -174,16 +178,17 @@ class RegisterFederatedCredentialRequest(BaseModel):
     label: Optional[str] = Field(
         None,
         description=(
-            "The readable name this id belongs to - `owner/name`, or the service "
-            "account email. Recorded so a human reading the credential list can tell "
+            "The readable name this id belongs to - `owner/name`, the organization "
+            "login, or the service account email. Recorded so a human reading the credential list can tell "
             "what it is; never used for matching."
         ),
     )
     constraints: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "Claims to pin exactly, narrowing the binding further. For 'github': "
-            "`job_workflow_ref` (one workflow file on one ref), `ref`, `environment`. "
+            "Claims to pin exactly, narrowing the binding further. For 'github' and "
+            "'github-org': `job_workflow_ref` (one workflow file on one ref), `ref`, "
+            "`environment`; an org binding should usually pin `ref`. "
             "For 'google': `email`. Pinning a claim the provider does not issue is "
             "rejected rather than silently never matching."
         ),

@@ -23,6 +23,20 @@ GitHub Actions:
       permissions:
         id-token: write
 
+GitHub Actions, every repository an organization (or user) owns:
+
+  python scripts/register_federated_credential.py <client_id> \
+      --org mabel-dev \
+      [--org-id 12345678] \
+      [--ref refs/heads/main]
+
+  One binding instead of one per repository; new repositories are covered as
+  they are created. Pin `--ref` unless every branch of every repository should
+  be able to write. A repository binding that also matches still wins. Find
+  the id yourself with:
+
+      gh api users/OWNER --jq .id
+
 GCP service account:
 
   python scripts/register_federated_credential.py <client_id> \
@@ -88,6 +102,26 @@ def lookup_repository_id(repository: str) -> str:
     return str(response.json()["id"])
 
 
+def lookup_owner_id(owner: str) -> str:
+    """Resolve an organization or user login to its numeric id via the GitHub API.
+
+    `users/{login}` answers for organizations too, and needs no token.
+    """
+    import requests
+
+    response = requests.get(
+        f"https://api.github.com/users/{owner}",
+        headers={"Accept": "application/vnd.github+json"},
+        timeout=10,
+    )
+    if response.status_code == 404:
+        raise SystemExit(f"no GitHub organization or user {owner}")
+    if response.status_code != 200:
+        raise SystemExit(f"GitHub API returned HTTP {response.status_code} for {owner}")
+
+    return str(response.json()["id"])
+
+
 def lookup_service_account_id(email: str) -> str:
     """Resolve a service account email to its immutable `uniqueId`.
 
@@ -133,25 +167,35 @@ def parse_permission(value: str) -> list[str]:
 def resolve(args, parser) -> tuple[str, str, str, dict]:
     """Work out which provider was asked for, and its subject/label/constraints."""
     github = bool(args.repository or args.repository_id)
+    org = bool(args.org or args.org_id)
     google = bool(args.service_account or args.service_account_id)
 
-    if github and google:
-        parser.error("give either a repository or a service account, not both")
-    if not github and not google:
+    if github + org + google > 1:
+        parser.error("give one of a repository, an organization or a service account")
+    if not (github or org or google):
         parser.error(
-            "one of --repository/--repository-id or --service-account/"
+            "one of --repository/--repository-id, --org/--org-id or --service-account/"
             "--service-account-id is required"
         )
+    if (args.ref or args.job_workflow_ref) and not (github or org):
+        parser.error("--ref and --job-workflow-ref need a repository or an organization")
+
+    pins = {"job_workflow_ref": args.job_workflow_ref, "ref": args.ref}
+    pins = {claim: value for claim, value in pins.items() if value}
+
+    if org:
+        subject = args.org_id
+        if not subject:
+            subject = lookup_owner_id(args.org)
+            print(f"Resolved {args.org} to owner id {subject}")
+        return federated_credentials.PROVIDER_GITHUB_ORG, subject, args.org, pins
 
     if github:
-        if args.job_workflow_ref and not args.repository_id and not args.repository:
-            parser.error("--job-workflow-ref needs a repository")
         subject = args.repository_id
         if not subject:
             subject = lookup_repository_id(args.repository)
             print(f"Resolved {args.repository} to repository id {subject}")
-        constraints = {"job_workflow_ref": args.job_workflow_ref} if args.job_workflow_ref else {}
-        return federated_credentials.PROVIDER_GITHUB, subject, args.repository, constraints
+        return federated_credentials.PROVIDER_GITHUB, subject, args.repository, pins
 
     subject = args.service_account_id
     if not subject:
@@ -173,9 +217,14 @@ def main():
         "--repository-id", help="Numeric repository id (looked up from --repository if omitted)"
     )
     github.add_argument(
+        "--org", help="Organization or user login: every repository it owns"
+    )
+    github.add_argument("--org-id", help="Numeric owner id (looked up from --org if omitted)")
+    github.add_argument(
         "--job-workflow-ref",
         help="Pin to one workflow file on one ref, e.g. owner/name/.github/workflows/x.yaml@refs/heads/main",
     )
+    github.add_argument("--ref", help="Pin to one ref, e.g. refs/heads/main")
 
     google = parser.add_argument_group("GCP service account")
     google.add_argument("--service-account", help="Service account email")
@@ -227,7 +276,7 @@ def main():
     print(f"  expires_at:  {metadata['expires_at'] or 'never'}")
     print()
 
-    if provider == federated_credentials.PROVIDER_GITHUB:
+    if provider in (federated_credentials.PROVIDER_GITHUB, federated_credentials.PROVIDER_GITHUB_ORG):
         print("The workflow needs `permissions: id-token: write` and must request the")
         print(f"audience {audience}. In Python:")
         print()
