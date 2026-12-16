@@ -1,6 +1,7 @@
 import base64
 import datetime
 from functools import lru_cache
+from functools import wraps
 from typing import Optional
 from typing import Tuple
 
@@ -8,6 +9,36 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from . import secret_store
+
+
+class _Missing(Exception):
+    """Raised inside `_cache_found` so lru_cache does not store a miss."""
+
+
+def _cache_found(fn):
+    """lru_cache that remembers found values only, never a None.
+
+    A miss cached for a kid stuck for the life of the instance: a lookup made
+    before the day's key existed, or during a Secret Manager blip, left that
+    instance unable to verify (or sign with) the day's key until it restarted.
+    """
+
+    @lru_cache(maxsize=4)
+    def cached(kid):
+        value = fn(kid)
+        if value is None:
+            raise _Missing
+        return value
+
+    @wraps(fn)
+    def wrapper(kid):
+        try:
+            return cached(kid)
+        except _Missing:
+            return None
+
+    wrapper.cache_clear = cached.cache_clear
+    return wrapper
 
 
 def _base64url_uint(i: int) -> str:
@@ -80,18 +111,18 @@ def ensure_key_for_date(dt: Optional[datetime.date] = None) -> str:
     return kid
 
 
-@lru_cache(maxsize=4)
+@_cache_found
 def load_key_for_date(kid: str) -> Optional[Tuple[str, str]]:
     return secret_store.load_key(kid)
 
 
-@lru_cache(maxsize=4)
+@_cache_found
 def get_private_pem_for_date(kid: str) -> Optional[str]:
     kv = load_key_for_date(kid)
     return kv[0] if kv else None
 
 
-@lru_cache(maxsize=4)
+@_cache_found
 def public_jwk_for_date(kid: str) -> Optional[dict]:
     kv = load_key_for_date(kid)
     if not kv:
@@ -113,7 +144,7 @@ def public_jwk_for_date(kid: str) -> Optional[dict]:
     }
 
 
-@lru_cache(maxsize=4)
+@_cache_found
 def public_pem_for_date(kid: str) -> Optional[str]:
     """Return PEM-encoded public key for the given kid."""
     kv = load_key_for_date(kid)

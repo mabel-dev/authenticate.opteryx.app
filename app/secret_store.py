@@ -194,6 +194,21 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
     return
 
 
+def public_pem_from_private(priv_pem: str) -> str:
+    """The SubjectPublicKeyInfo PEM of a PEM private key."""
+    from cryptography.hazmat.primitives import serialization
+
+    key = serialization.load_pem_private_key(priv_pem.encode(), password=None)
+    return (
+        key.public_key()
+        .public_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode()
+    )
+
+
 def load_key(kid: str) -> Optional[Tuple[str, str]]:
     """Load key material for `kid`. Returns (priv_pem, pub_pem) or None."""
     backend, client, project = get_secret_backend()
@@ -201,10 +216,21 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
 
     from google.api_core import exceptions as gcp_exceptions  # type: ignore
 
-    # Look up in the daily secrets for the specified kid. Search versions newest->oldest and
-    # only return versions that haven't expired.
+    # Look up in the daily secret for the specified kid, OLDEST version first,
+    # and only return versions that haven't expired.
+    #
+    # Oldest, not newest: every instance that finds no key for the day mints
+    # one and adds a version, so at midnight several instances can race and
+    # each add their own. Newest-wins let instances disagree (each kept the
+    # pair it read or wrote), and reading the private and public secrets
+    # separately let the newest private and the newest public come from
+    # different writers: on 2026-12-16 every token signed failed
+    # verification against /jwks and /me, and nobody could sign in to Studio.
+    # The first version written is the one every racer re-reads after its own
+    # write, so all of them converge on it. The public half is derived from
+    # that private key rather than read from its own secret, so the pair can
+    # never be mismatched.
     priv_secret_id = _date_secret_id_for_kid(kid, "private")
-    pub_secret_id = _date_secret_id_for_kid(kid, "public")
     try:
         # helper to find pem for secret id
         def _find_pem(secret_id: str, desired_kid: str) -> Optional[str]:
@@ -246,11 +272,11 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
                 return None
 
             # NOTE: removed embedded get_secret_value; use top-level helper get_secret_value.
-            # iterate versions (API returns an iterator; convert to list to inspect newest first)
+            # iterate versions (API returns an iterator; convert to list to sort it)
             vers = [v for v in versions]
-            # sort by createTime descending if available
+            # oldest first: the first writer of the day wins (see above)
             try:
-                vers.sort(key=lambda v: v.create_time, reverse=True)
+                vers.sort(key=lambda v: v.create_time)
             except Exception:
                 pass
             for v in vers:
@@ -277,10 +303,9 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
             return None
 
         priv = _find_pem(priv_secret_id, kid)
-        pub = _find_pem(pub_secret_id, kid)
-        if priv and pub:
-            return priv, pub
-        return None
+        if not priv:
+            return None
+        return priv, public_pem_from_private(priv)
     except Exception:
         return None
 
