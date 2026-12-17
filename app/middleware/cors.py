@@ -20,6 +20,9 @@ CORS_ORIGINS = [
     # authorization code, and later the refresh token, at POST /oauth/token.
     # (notebooks.opteryx.app only redirects there now, opteryx.app#573.)
     "https://fieldnotes.opteryx.app",
+    # Optyk (optyk.uk), a security product on Opteryx, signs users in with the
+    # OAuth PKCE flow and calls Opteryx from the browser, like fieldnotes.
+    "https://optyk.uk",
 ]
 
 
