@@ -6,11 +6,13 @@ from .credentials import router as credentials_router
 from .health import router as health_router
 from .keys import router as keys_router
 from .oauth import router as oauth_router
+from .root import router as root_router
 from .service_accounts import router as service_accounts_router
 from .token import router as token_router
 from .user import router as user_router
 
 router = APIRouter()
+router.include_router(root_router)
 router.include_router(health_router)
 router.include_router(keys_router)
 router.include_router(auth_router)
