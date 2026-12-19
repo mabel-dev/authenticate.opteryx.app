@@ -16,6 +16,7 @@ authentication, permissions, secret naming and versions more robustly.
 import datetime
 import json
 import os
+import time
 from typing import TYPE_CHECKING
 from typing import Optional
 from typing import Tuple
@@ -148,12 +149,56 @@ def _date_secret_id_for_kid(kid: str, suffix: str) -> str:
         return f"{datetime.date.today().strftime('%Y%m%d')}-{suffix}"
 
 
-def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
-    """Store key material."""
-    # Decide backend via factory
+# How long a caller that lost the create race waits for the winner's key.
+STORE_WAIT_TIMEOUT_SECONDS = 10.0
+
+
+def _sleep(seconds: float) -> None:  # seam for tests
+    time.sleep(seconds)
+
+
+def _has_enabled_version(client, project: str, secret_id: str) -> bool:
+    """True when `secret_id` holds at least one ENABLED version."""
+    try:
+        versions = client.list_secret_versions(
+            request={"parent": f"projects/{project}/secrets/{secret_id}"}
+        )
+        return any(getattr(v.state, "name", "") == "ENABLED" for v in versions)
+    except Exception:
+        return False
+
+
+def store_key(
+    kid: str,
+    priv_pem: str,
+    pub_pem: str,
+    *,
+    wait_timeout: float = STORE_WAIT_TIMEOUT_SECONDS,
+) -> bool:
+    """Store the keypair for `kid`, unless another instance is already doing so.
+
+    Creating the `<kid>-private` secret is the lock. Secret Manager lets only
+    one caller create a given secret id, so only the caller whose create
+    succeeds adds the private and public versions. A caller that gets
+    `AlreadyExists` writes nothing: it waits (short backoff, up to
+    `wait_timeout` seconds) for the winner's `<kid>-public` version to appear
+    and returns, and the caller then reads the winner's key back.
+
+    Before this, every caller swallowed `AlreadyExists` and added a version,
+    so instances racing at midnight each wrote their own keypair: on
+    2026-12-16 and 2026-12-19 the day's secrets held two versions, signers
+    and verifiers picked different ones, and every token failed verification.
+
+    If the wait times out (the winner died between creating the secret and
+    adding its versions), this caller falls back to adding a version itself.
+    Several losers can do that at once; the signer's oldest-version rule in
+    `load_key` and the verifiers' trying every enabled version keep that safe.
+
+    Returns True if this caller wrote key material, False if it used another
+    caller's.
+    """
     backend, client, project = get_secret_backend()
-    # Store versions under a daily secret (one secret per kid's date). Each
-    # secret version contains JSON {"kid":..., "pem":..., "expires":...}.
+    # Each secret version contains JSON {"kid":..., "pem":..., "expires":...}.
     expires_dt = datetime.datetime.now(tz=datetime.timezone.utc) + datetime.timedelta(days=30)
     expires_at = expires_dt.isoformat() + "Z"
 
@@ -162,10 +207,12 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
 
     ts = timestamp_pb2.Timestamp()
     ts.FromDatetime(expires_dt)
-    for suffix, pem in (("private", priv_pem), ("public", pub_pem)):
-        secret_id = _date_secret_id_for_kid(kid, suffix)
-        parent = f"projects/{project}"
-        # Attempt to create the secret resource if it doesn't exist.
+    parent = f"projects/{project}"
+    priv_id = _date_secret_id_for_kid(kid, "private")
+    pub_id = _date_secret_id_for_kid(kid, "public")
+
+    def _create(secret_id: str) -> bool:
+        """Create the secret resource; False if it already exists."""
         try:
             client.create_secret(
                 request={
@@ -174,24 +221,44 @@ def store_key(kid: str, priv_pem: str, pub_pem: str) -> None:
                     "secret": {"replication": {"automatic": {}}, "expire_time": ts},
                 }
             )
-        except Exception as exc:
-            # Only ignore if secret already exists, otherwise let it propagate
-            if isinstance(exc, gcp_exceptions.AlreadyExists):
-                pass
-            else:
-                # Re-raise non-AlreadyExists exceptions so callers can detect failures
-                raise
+            return True
+        except gcp_exceptions.AlreadyExists:
+            return False
 
-        payload = json.dumps({"kid": kid, "pem": pem, "expires": expires_at})
+    def _write_versions() -> None:
+        # The public secret is only ever created by whoever holds (or has
+        # given up waiting for) the private lock, but tolerate it existing.
+        _create(pub_id)
+        # Private first: a public version on the secret is the signal that the
+        # private one is already there.
+        for secret_id, pem in ((priv_id, priv_pem), (pub_id, pub_pem)):
+            payload = json.dumps({"kid": kid, "pem": pem, "expires": expires_at})
+            client.add_secret_version(
+                request={
+                    "parent": f"projects/{project}/secrets/{secret_id}",
+                    "payload": {"data": payload.encode()},
+                }
+            )
 
-        client.add_secret_version(
-            request={
-                "parent": f"projects/{project}/secrets/{secret_id}",
-                "payload": {"data": payload.encode()},
-            }
-        )
+    if _create(priv_id):
+        _write_versions()
+        return True
 
-    return
+    # Lost the race: someone else is writing this kid's key. Wait for it.
+    deadline = time.monotonic() + max(wait_timeout, 0.0)
+    delay = 0.1
+    while True:
+        if _has_enabled_version(client, project, pub_id):
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        _sleep(min(delay, remaining))
+        delay = min(delay * 2, 1.0)
+
+    # The winner never finished. Write a version ourselves.
+    _write_versions()
+    return True
 
 
 def public_pem_from_private(priv_pem: str) -> str:
@@ -214,8 +281,6 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
     backend, client, project = get_secret_backend()
     # backend, client, project already retrieved; we use them below
 
-    from google.api_core import exceptions as gcp_exceptions  # type: ignore
-
     # Look up in the daily secret for the specified kid, OLDEST version first,
     # and only return versions that haven't expired.
     #
@@ -236,39 +301,13 @@ def load_key(kid: str) -> Optional[Tuple[str, str]]:
         def _find_pem(secret_id: str, desired_kid: str) -> Optional[str]:
             parent = f"projects/{project}/secrets/{secret_id}"
             # list versions
+            # A missing secret is just a miss. Do not create it here: creating
+            # `<kid>-private` is the writers' lock (see store_key), and an
+            # empty secret made by a reader would make every writer wait for
+            # a key nobody is writing.
             try:
                 versions = client.list_secret_versions(request={"parent": parent})
-            except Exception as exc:
-                # If the secret resource doesn't exist (NotFound), attempt to create it so future writes succeed
-                try:
-                    if isinstance(exc, gcp_exceptions.NotFound):
-                        parent = f"projects/{project}"
-                        # Try to create the two daily secrets (private/public) if missing
-                        for suffix in ("private", "public"):
-                            secret_id = _date_secret_id_for_kid(kid, suffix)
-                            try:
-                                # When creating the secret here, set the same expiry into the secret metadata
-                                ts_retry = timestamp_pb2.Timestamp()
-                                ts_retry.FromDatetime(
-                                    datetime.datetime.now(datetime.timezone.utc)
-                                    + datetime.timedelta(days=3)
-                                )
-                                client.create_secret(
-                                    request={
-                                        "parent": parent,
-                                        "secret_id": secret_id,
-                                        "secret": {
-                                            "replication": {"automatic": {}},
-                                            "expire_time": ts_retry,
-                                        },
-                                    }
-                                )
-                            except Exception:
-                                # ignore any errors creating the resource, best-effort
-                                pass
-                except Exception:
-                    # ignore errors while attempting to create
-                    pass
+            except Exception:
                 return None
 
             # NOTE: removed embedded get_secret_value; use top-level helper get_secret_value.

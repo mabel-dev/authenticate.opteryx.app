@@ -1,5 +1,7 @@
 import base64
 import datetime
+import logging
+import time
 from functools import lru_cache
 from functools import wraps
 from typing import Optional
@@ -9,6 +11,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from . import secret_store
+
+logger = logging.getLogger(__name__)
 
 
 class _Missing(Exception):
@@ -76,38 +80,66 @@ def _invalidate_key_caches() -> None:
     public_pem_for_date.cache_clear()
 
 
+def _ensure_kid(kid: str) -> None:
+    """Make sure `kid`'s keypair exists, minting it if this caller wins the lock.
+
+    `secret_store.store_key` lets only one caller write a kid's key; the
+    others wait for it. Either way the key is then read back through
+    `load_key_for_date`, so every caller signs with the same (oldest) version.
+    """
+    if load_key_for_date(kid):
+        return
+    priv, pub = generate_keypair()
+    secret_store.store_key(kid, priv, pub)
+    _invalidate_key_caches()
+    load_key_for_date(kid)
+
+
+# Pre-minting tomorrow's key: kid -> monotonic time of the last failed
+# attempt, or None once it is known to exist. Checked at most once per process
+# per day; a failure is retried after _PREMINT_RETRY_SECONDS.
+_premint_state: dict = {}
+_PREMINT_RETRY_SECONDS = 300.0
+
+
+def _premint_next(dt: datetime.date) -> None:
+    """Ensure the key for the day after `dt` exists, so it is never minted at midnight.
+
+    Both outages (2026-12-16, 2026-12-19) began at 00:00:06 UTC, when every
+    instance found no key for the new day at once. With tomorrow's key minted
+    during today, midnight is a cache miss and a read, not a write. The
+    pre-minted key is published by /jwks (which helps verifiers) but is never
+    used for signing before its day: signers ask for the kid of `now.date()`.
+    """
+    kid = _kid_for_date(dt + datetime.timedelta(days=1))
+    if kid in _premint_state:
+        failed_at = _premint_state[kid]
+        if failed_at is None or time.monotonic() - failed_at < _PREMINT_RETRY_SECONDS:
+            return
+    try:
+        _ensure_kid(kid)
+        ok = bool(load_key_for_date(kid))
+    except Exception:
+        logger.exception("pre-minting signing key %s failed", kid)
+        ok = False
+    _premint_state[kid] = None if ok else time.monotonic()
+
+
 def ensure_key_for_date(dt: Optional[datetime.date] = None) -> str:
     """Ensure a keypair exists for the given date. Returns the kid.
 
     Uses the lru_cache'd load_key_for_date lookup rather than hitting
     secret_store directly, so this only makes Secret Manager RPCs once
     per kid (i.e. once per day per process) instead of on every request.
+    Once today's key exists it also makes sure tomorrow's does (once per
+    process per day); a failure there never fails today's request.
     """
     if dt is None:
         dt = datetime.date.today()
     kid = _kid_for_date(dt)
-    existing = load_key_for_date(kid)
-    if existing:
-        return kid
-    priv, pub = generate_keypair()
-    secret_store.store_key(kid, priv, pub)
-    _invalidate_key_caches()
-    # Verify the key was written; if not, and we're using GCP, retry once after attempting to create the secret
-    existing = load_key_for_date(kid)
-    if existing:
-        return kid
-    # Try a single retry to make secret manager create the resource
-    try:
-        backend, _client, _project = secret_store.get_secret_backend()
-        if backend == "gcp":
-            secret_store.store_key(kid, priv, pub)
-            _invalidate_key_caches()
-    except Exception:
-        # Best effort; if retry fails fall-through and raise below
-        pass
-    existing = load_key_for_date(kid)
-    if existing:
-        return kid
+    _ensure_kid(kid)
+    if load_key_for_date(kid):
+        _premint_next(dt)
     return kid
 
 
