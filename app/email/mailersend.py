@@ -76,9 +76,9 @@ def send_sudo_code(to_email: str, code: str, minutes: int) -> None:
             json={
                 "from": {"email": _from_address(), "name": "Opteryx"},
                 "to": [{"email": to_email}],
-                "subject": "Your Opteryx sudo mode code",
+                "subject": "Your Opteryx verification code",
                 "text": (
-                    f"Your code is {code}\n\n"
+                    f"Your verification code is {code}\n\n"
                     f"Enter it in Opteryx to turn on sudo mode. It works once and "
                     f"expires in {minutes} minutes.\n\n"
                     "If you did not ask for this, somebody else is using your signed-in "
