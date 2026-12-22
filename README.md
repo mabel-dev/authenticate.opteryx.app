@@ -812,7 +812,7 @@ WWW-Authenticate: Bearer error="invalid_grant"
 }
 ```
 
-**Description:** Returns the JSON Web Key Set used to verify JWT signatures. Keys are rotated daily.
+**Description:** Returns the JSON Web Key Set used to verify JWT signatures. Keys are rotated daily; the last three days' keys are returned.
 
 ---
 
@@ -1165,7 +1165,7 @@ here.
 ### Key Management
 
 - **Daily Key Rotation**: Signing keys (`kid`) rotated daily
-- **JWKS Endpoint**: Public keys available at `/jwks` for token verification
+- **JWKS Endpoint**: The last three days' public keys, at `/jwks`, for access token verification
 - **Secret Manager Integration**: Supports GCP Secret Manager or filesystem storage
 - **Extended Key Lifetime**: Keys kept for 29 days to support refresh token verification
 - **In-Memory Caching**: Signing keys cached for 1 hour; refreshed on demand if `kid` unknown
@@ -1321,12 +1321,6 @@ const accessToken = data.access_token; // keep in memory only!
 ## Secret Manager Migration
 
 To enforce Secret Manager usage and prevent fallback to the filesystem, set the `SECRET_STORE_BACKEND=gcp` environment variable and ensure `GCP_PROJECT`, credentials, and the `google-cloud-secret-manager` package are available.
-
-**List configured keys:**
-```python
-from app.keys import list_known_kids
-kids = list_known_kids()  # Prefers Secret Manager over local files
-```
 
 **Migrate existing local rotated keys to Secret Manager:**
 ```bash

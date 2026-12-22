@@ -91,51 +91,6 @@ def get_secret_backend() -> tuple[str, Optional[object], Optional[str]]:
     return _SECRET_BACKEND
 
 
-def list_known_kids() -> list:
-    """Return a list of known kids present in the configured secret backend.
-
-    When backend is GCP, iterate secrets in the project and look for daily secrets
-    with payloads containing a JSON {"kid":...} and return unique kids. Fails
-    noisily if secret manager is not configured.
-    """
-    backend, client, project = get_secret_backend()
-
-    kids = set()
-
-    # List all secrets under the project and inspect their enabled versions for kid payloads
-    parent = f"projects/{project}"
-    for secret in client.list_secrets(request={"parent": parent}):
-        secret_id = secret.name.split("/")[-1]
-        # Inspect versions for this secret and find any payloads with a kid key
-        versions = client.list_secret_versions(
-            request={"parent": f"projects/{project}/secrets/{secret_id}"}
-        )
-        for v in versions:
-            if getattr(v, "state", None) and getattr(v.state, "name", "") != "ENABLED":
-                continue
-            try:
-                payload = client.access_secret_version(
-                    request={"name": v.name}
-                ).payload.data.decode()
-                data = json.loads(payload)
-                kk = data.get("kid")
-                expires = data.get("expires")
-                # Only include if not expired (or if no expiry present)
-                if expires:
-                    try:
-                        exp_dt = datetime.datetime.fromisoformat(expires)
-                    except Exception:
-                        # If parsing fails, ignore expiry and include
-                        exp_dt = None
-                    if exp_dt and exp_dt < datetime.datetime.now(datetime.timezone.utc):
-                        continue
-                if kk:
-                    kids.add(kk)
-            except Exception:
-                continue
-    return sorted(kids)
-
-
 def _date_secret_id_for_kid(kid: str, suffix: str) -> str:
     """Return a secret id string for the daily secret corresponding to `kid` and suffix.
 

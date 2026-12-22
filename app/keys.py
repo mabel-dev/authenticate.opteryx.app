@@ -27,7 +27,9 @@ def _cache_found(fn):
     instance unable to verify (or sign with) the day's key until it restarted.
     """
 
-    @lru_cache(maxsize=4)
+    # Room for every live refresh token's kid (28 days), so checking an old one
+    # does not push out the keys /jwks serves.
+    @lru_cache(maxsize=32)
     def cached(kid):
         value = fn(kid)
         if value is None:
@@ -108,8 +110,8 @@ def _premint_next(dt: datetime.date) -> None:
     Both outages (2026-12-16, 2026-12-19) began at 00:00:06 UTC, when every
     instance found no key for the new day at once. With tomorrow's key minted
     during today, midnight is a cache miss and a read, not a write. The
-    pre-minted key is published by /jwks (which helps verifiers) but is never
-    used for signing before its day: signers ask for the kid of `now.date()`.
+    pre-minted key is neither published by /jwks nor used for signing before
+    its day: signers ask for the kid of `now.date()`.
     """
     kid = _kid_for_date(dt + datetime.timedelta(days=1))
     if kid in _premint_state:
@@ -183,12 +185,18 @@ def public_pem_for_date(kid: str) -> Optional[str]:
     return kv[1] if kv else None
 
 
-def list_known_kids() -> list:
-    from . import secret_store as _secret_store
+def published_kids() -> list:
+    """The kids whose public keys /jwks serves: the last three days', oldest first.
 
-    kids = _secret_store.list_known_kids()
-    if kids:
-        return sorted(kids)
+    Every token another service verifies lives 5 minutes, so today's and
+    yesterday's keys cover them all. Refresh tokens live longer, but only this
+    service verifies those, and it looks their kid up directly.
+
+    Worked out from the date, not by listing Secret Manager: that read every
+    secret in the project and took 20 seconds, where verifiers wait for 2.
+    """
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    return [_kid_for_date(today - datetime.timedelta(days=age)) for age in (2, 1, 0)]
 
 
 if __name__ == "__main__":

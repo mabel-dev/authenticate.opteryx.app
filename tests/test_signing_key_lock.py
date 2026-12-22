@@ -19,12 +19,13 @@ from google.api_core import exceptions as gcp_exceptions
 
 from app import keys
 from app import secret_store
+from app.routes import keys as keys_route
 
 KID = "20261219"
 
 
 class _FakeSecretManager:
-    """Enough of the Secret Manager client for store_key, load_key and list_known_kids."""
+    """Enough of the Secret Manager client for store_key and load_key."""
 
     def __init__(self):
         self.secrets: dict[str, list] = {}
@@ -63,9 +64,6 @@ class _FakeSecretManager:
         if secret_id not in self.secrets:
             raise gcp_exceptions.NotFound(secret_id)
         return list(reversed(self.secrets[secret_id]))
-
-    def list_secrets(self, request):
-        return [SimpleNamespace(name=f"projects/p/secrets/{s}") for s in self.secrets]
 
     def access_secret_version(self, request):
         for vers in self.secrets.values():
@@ -207,8 +205,42 @@ def test_pre_mint_failure_does_not_fail_today(fake, monkeypatch):
     assert keys.get_private_pem_for_date("20261219")
 
 
-def test_jwks_lists_a_pre_minted_kid(fake):
-    keys.ensure_key_for_date(datetime.date(2099, 1, 1))
+def _at(monkeypatch, when):
+    class _Now(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return when.astimezone(tz) if tz else when
 
-    assert {"20990101", "20990102"} <= set(secret_store.list_known_kids())
-    assert keys.public_jwk_for_date("20990102")["kid"] == "20990102"
+    monkeypatch.setattr(keys.datetime, "datetime", _Now)
+
+
+def test_jwks_serves_the_last_three_days_only(fake, monkeypatch):
+    for day in range(15, 21):  # the 20th is tomorrow's, minted early
+        fake.write_pair(f"202612{day}", *keys.generate_keypair())
+    _at(monkeypatch, datetime.datetime(2026, 12, 19, 23, 59, tzinfo=datetime.timezone.utc))
+
+    served = keys_route.jwks()["keys"]
+
+    assert [k["kid"] for k in served] == ["20261217", "20261218", "20261219"]
+    assert served[-1] == keys.public_jwk_for_date("20261219")
+
+
+def test_jwks_never_lists_secrets_and_reads_each_key_once(fake, monkeypatch):
+    for day in (17, 18, 19):
+        fake.write_pair(f"202612{day}", *keys.generate_keypair())
+    _at(monkeypatch, datetime.datetime(2026, 12, 19, 12, tzinfo=datetime.timezone.utc))
+    lists = []
+    fake.on_list = lambda: lists.append(1)
+
+    first = keys_route.jwks()
+
+    assert keys_route.jwks() == first
+    assert len(lists) == 3  # the fake has no list_secrets, so calling it would fail
+
+
+def test_jwks_leaves_out_a_day_with_no_key(fake, monkeypatch):
+    fake.write_pair("20261219", *keys.generate_keypair())
+    _at(monkeypatch, datetime.datetime(2026, 12, 19, 12, tzinfo=datetime.timezone.utc))
+
+    assert [k["kid"] for k in keys_route.jwks()["keys"]] == ["20261219"]
+    assert fake.creates == []  # reading never mints
