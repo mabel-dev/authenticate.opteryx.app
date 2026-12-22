@@ -11,7 +11,7 @@ Scope: the mechanism only. Which actions are super, and changing services to use
 3. The right code reissues their token with `sudo_until: <timestamp>`, 15 minutes ahead.
 4. A super action sees `sudo_until` in the future and goes ahead. The blocked action is retried for them.
 
-A banner shows the time left, with an Exit button.
+While it is on, the time left and an exit button show beside the user icon.
 
 ## "Super" in opteryx-access
 
@@ -49,7 +49,7 @@ It proves intent. It does not protect against someone who also has the mailbox. 
 |---|---|
 | `POST /sudo/request` | sends a code |
 | `POST /sudo/verify` | takes the code, returns the new token |
-| `GET /sudo` | `off`, `code_sent` or `on`, with the relevant expiry |
+| `GET /sudo` | `off` (with the masked address a code would go to), `code_sent` or `on` (each with its expiry) |
 | `DELETE /sudo` | exit, returns the new token |
 
 ## What a service that uses it must do
@@ -66,4 +66,4 @@ It proves intent. It does not protect against someone who also has the mailbox. 
 
 1. opteryx-access (the check, with an empty list)
 2. authenticate (endpoints and claims)
-3. web (prompt, banner, exit)
+3. web (prompt, indicator, exit)

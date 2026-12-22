@@ -122,13 +122,22 @@ def _state(session: dict, now: float) -> dict:
 
 
 def status(identity: str, session_id: str) -> dict:
-    """Whether this session is in sudo mode, has a code outstanding, or neither."""
-    ref = refresh_token_ref(_get_accounts_firestore_client(), identity, session_id)
-    snap = ref.get()
-    return _state(_live(snap.to_dict() if snap.exists else None), time.time())
+    """Whether this session is in sudo mode, has a code outstanding, or neither.
+
+    When neither, `send_to` is the (masked) address a code would go to, so the
+    person can see it before asking; None if there is nowhere to send one.
+    """
+    db = _get_accounts_firestore_client()
+    snap = refresh_token_ref(db, identity, session_id).get()
+    session = _live(snap.to_dict() if snap.exists else None)
+    state = _state(session, time.time())
+    if state["state"] == "off":
+        address = _find_address(db, identity, session.get("idp"))
+        state["send_to"] = _mask(address) if address else None
+    return state
 
 
-def _address(db, identity: str, provider: Optional[str]) -> str:
+def _find_address(db, identity: str, provider: Optional[str]) -> Optional[str]:
     """Where the code goes: the identity this session's provider vouched for.
 
     A person can link several identities with one provider, so take the one used
@@ -140,14 +149,12 @@ def _address(db, identity: str, provider: Optional[str]) -> str:
         if data.get("email"):
             used = data.get("last_authenticated_at")
             found.append((used.timestamp() if isinstance(used, datetime) else 0.0, data["email"]))
-    if not found:
-        raise SudoError(409, "no_email", "There is no email address on your sign-in to send a code to.")
-    return max(found)[1]
+    return max(found)[1] if found else None
 
 
 def _mask(email: str) -> str:
     name, _, domain = email.partition("@")
-    return f"{name[:1]}•••@{domain}"
+    return f"{name[:1]}****@{domain}"
 
 
 def _take_send_slot(db, identity: str, now: int) -> None:
@@ -192,7 +199,9 @@ def request_code(identity: str, session_id: str, action: Optional[str] = None) -
     if state["state"] == "on":
         return state
 
-    address = _address(db, identity, session.get("idp"))
+    address = _find_address(db, identity, session.get("idp"))
+    if not address:
+        raise SudoError(409, "no_email", "There is no email address on your sign-in to send a code to.")
     _take_send_slot(db, identity, now)
     code = f"{secrets.randbelow(1_000_000):06d}"
     try:

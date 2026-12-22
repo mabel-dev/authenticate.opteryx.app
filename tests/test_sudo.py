@@ -166,11 +166,11 @@ def world(monkeypatch):
 def test_the_whole_way_in_and_out(world):
     token = world.sign_in()
     assert "sudo_until" not in claims(token)
-    assert world.call("GET", "", token).json() == {"state": "off"}
+    assert world.call("GET", "", token).json() == {"state": "off", "send_to": "a****@example.com"}
 
     asked = world.ask(token, action="DROP").json()
     assert asked["state"] == "code_sent"
-    assert asked["sent_to"] == "a•••@example.com"
+    assert asked["sent_to"] == "a****@example.com"
     assert world.sent[0][0] == "alice@example.com"
     # Any other prompt, in any tab of this session, now goes straight to the code.
     assert world.call("GET", "", token).json() == asked
@@ -185,7 +185,7 @@ def test_the_whole_way_in_and_out(world):
 
     left = world.call("DELETE", "", token)
     assert "sudo_until" not in claims(left.json()["access_token"])
-    assert world.call("GET", "", token).json() == {"state": "off"}
+    assert world.call("GET", "", token).json() == {"state": "off", "send_to": "a****@example.com"}
     assert [e for e, _ in world.events if e.startswith("sudo.")] == [
         "sudo.requested", "sudo.granted", "sudo.exited",
     ]
@@ -227,14 +227,14 @@ def test_a_token_minted_after_sudo_mode_ran_out_does_not_carry_it(world):
     token = world.sign_in()
     refresh_token_ref(world.db, "alice", "s1").update({"sudo-until": int(world.clock.now) - 1})
     assert "sudo_until" not in _refresh(world)
-    assert world.call("GET", "", token).json() == {"state": "off"}
+    assert world.call("GET", "", token).json() == {"state": "off", "send_to": "a****@example.com"}
 
 
 def test_a_code_expires(world):
     token = world.sign_in()
     world.ask(token)
     world.clock.now += 10 * 60 + 1
-    assert world.call("GET", "", token).json() == {"state": "off"}
+    assert world.call("GET", "", token).json() == {"state": "off", "send_to": "a****@example.com"}
     assert error(world.answer(token, world.code())) == "no_code"
 
 
@@ -310,10 +310,10 @@ def test_a_code_is_no_use_to_another_person_or_another_session(world):
     world.ask(alice)
     for token in (other_browser, bob):
         assert error(world.answer(token, world.code())) == "no_code"
-        assert world.call("GET", "", token).json() == {"state": "off"}
+        assert world.call("GET", "", token).json()["state"] == "off"
     # ...and their tries cost alice nothing.
     assert world.answer(alice, world.code()).status_code == 200
-    assert world.call("GET", "", other_browser).json() == {"state": "off"}
+    assert world.call("GET", "", other_browser).json()["state"] == "off"
 
 
 def test_a_session_id_from_somebody_else_finds_nothing(world):
@@ -373,7 +373,7 @@ def test_an_email_that_fails_is_reported_and_not_counted(world, monkeypatch):
     for _ in range(6):
         response = world.ask(token)
         assert (response.status_code, error(response)) == (503, "code_not_sent")
-    assert world.call("GET", "", token).json() == {"state": "off"}
+    assert world.call("GET", "", token).json() == {"state": "off", "send_to": "a****@example.com"}
     monkeypatch.setattr(sudo, "send_sudo_code", working)
     assert world.ask(token).status_code == 200
 
@@ -381,6 +381,7 @@ def test_an_email_that_fails_is_reported_and_not_counted(world, monkeypatch):
 def test_nothing_to_send_to_is_said(world):
     token = world.sign_in()
     identities_ref(world.db, "alice").document("google").set({"provider": "google"})
+    assert world.call("GET", "", token).json() == {"state": "off", "send_to": None}
     assert error(world.ask(token)) == "no_email"
 
 
