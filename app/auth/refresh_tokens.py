@@ -46,6 +46,7 @@ def create_refresh_token(
     idp: str = "credentials",
     device_metadata: Optional[dict] = None,
     remember_me: bool = False,
+    session_id: Optional[str] = None,
 ) -> tuple[str, int]:
     """Create a new refresh token JWT and store metadata in Firestore.
 
@@ -54,11 +55,13 @@ def create_refresh_token(
         idp: Identity provider (google/microsoft/credentials)
         device_metadata: Optional device/browser info
         remember_me: Issue a 28-day session instead of the 16-hour default
+        session_id: The session's id (`jti`), when the caller also puts it in the
+            access token it mints alongside
 
     Returns:
         tuple of (refresh_token_jwt, expires_in_seconds)
     """
-    jti = str(uuid.uuid4())
+    jti = session_id or str(uuid.uuid4())
     now = _now()
     exp = _expiry(remember_me)
 
@@ -245,6 +248,8 @@ def rotate_refresh_token(refresh_token: str) -> tuple[str, dict]:
         "username": username,
         "idp": doc_data.get("idp"),
         "device_metadata": doc_data.get("device-metadata", {}),
+        "session_id": jti,
+        "sudo_until": doc_data.get("sudo-until"),
     }
 
     return new_token, user_data

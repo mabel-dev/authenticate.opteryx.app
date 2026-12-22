@@ -85,6 +85,14 @@ EVENT_SIGN_IN_FAILED = "auth.sign_in_failed"
 EVENT_SIGN_OUT = "auth.sign_out"
 EVENT_ACCOUNT_CREATED = "auth.account_created"
 
+# Sudo mode (app/sudo.py). Not `auth.`: nobody signs in, so they do not belong in
+# the derived sign-in table.
+EVENT_SUDO_REQUESTED = "sudo.requested"
+EVENT_SUDO_SEND_FAILED = "sudo.send_failed"
+EVENT_SUDO_FAILED = "sudo.failed"
+EVENT_SUDO_GRANTED = "sudo.granted"
+EVENT_SUDO_EXITED = "sudo.exited"
+
 # Cloud Logging lifts these off the payload and deletes them, so our own
 # emission time cannot be called `timestamp` or `time`. Same key opteryx_catalog
 # uses, so both kinds of audit record in the shared table carry it under one
@@ -173,3 +181,19 @@ def emit_sign_out(client_id: Optional[str], *, sessions_revoked: int = 0) -> Non
         method=None,
         sessions_revoked=sessions_revoked,
     )
+
+
+def emit_sudo(
+    event: str,
+    client_id: str,
+    session_id: str,
+    *,
+    action: Optional[str] = None,
+    reason: Optional[str] = None,
+) -> None:
+    """Record a step in entering or leaving sudo mode. Never the code.
+
+    `action` is the super action that prompted it, as the browser reported it.
+    `reason` is a short code for a failure.
+    """
+    _emit(event, subject=client_id, session=session_id, action=action, reason=reason)

@@ -6,6 +6,7 @@ Every account-scoped document hangs off one root, `clients/{client_id}`:
     clients/{client_id}/identities/{identity_id}    verified IdP links
     clients/{client_id}/auth_tokens/{cred_id}       PATs / client secrets
     clients/{client_id}/refresh_tokens/{jti}        refresh-token sessions
+    clients/{client_id}/limits/{name}               per-person rate limits
 
 This replaces the pre-migration layout, which spread the same account across
 three unrelated roots (`auth_clients/{client_id}`, `clients/{client_id}/
@@ -24,6 +25,7 @@ CLIENTS = "clients"
 IDENTITIES = "identities"
 AUTH_TOKENS = "auth_tokens"
 REFRESH_TOKENS = "refresh_tokens"
+LIMITS = "limits"
 
 # Pre-migration layout. Referenced only by scripts/migrate_collections.py.
 LEGACY_CLIENTS = "auth_clients"
@@ -67,6 +69,11 @@ def refresh_token_ref(db, client_id: str, jti: str):
     return refresh_tokens_ref(db, client_id).document(jti)
 
 
+def limit_ref(db, client_id: str, name: str):
+    """A rate-limit record for `client_id`, outliving any one session."""
+    return client_ref(db, client_id).collection(LIMITS).document(name)
+
+
 __all__ = [
     "CLIENTS",
     "IDENTITIES",
@@ -83,4 +90,5 @@ __all__ = [
     "auth_token_ref",
     "refresh_tokens_ref",
     "refresh_token_ref",
+    "limit_ref",
 ]

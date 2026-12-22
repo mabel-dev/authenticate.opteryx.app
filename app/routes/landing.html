@@ -53,6 +53,8 @@ h1{font-family:var(--display);font-weight:600;font-size:40px;line-height:1.12;le
 .route.primary{background:var(--btn);border-color:var(--btn)}
 .route.primary h2,.route.primary p,.route.primary .go{color:var(--btn-ink)}
 .route.primary:hover{filter:brightness(1.08)}
+.guides{margin:16px 0 0}
+.guides .route h2{font-size:16px}
 .clients{margin:28px 0 0;border-top:1px solid var(--line);padding-top:22px;display:flex;flex-direction:column;gap:10px}
 .clients h2{font-size:15px;font-weight:500;color:var(--ink);margin:0}
 .clients p{margin:0;font-size:15px}
@@ -91,6 +93,11 @@ footer a:hover{color:var(--teal);text-decoration:underline}
 <a class="route" href="/docs"><h2>Build against the API</h2><p>Every sign-in and token endpoint, with requests you can try in the browser.</p><span class="go">API reference →</span></a>
 </div>
 
+<div class="routes guides" aria-label="Sign-in guides">
+<a class="route" href="https://docs.opteryx.app/docs/guides/running-a-query-via-the-api#1-get-an-access-token"><h2>Get an access token</h2><p>Exchange a client ID and secret for a bearer token with the <code>client_credentials</code> grant.</p><span class="go">Read the token guide →</span></a>
+<a class="route" href="https://docs.opteryx.app/docs/guides/oidc-authentication"><h2>Sign in without a secret</h2><p>Let GitHub Actions or a GCP service account swap its own OIDC token for an Opteryx one.</p><span class="go">Read the OIDC guide →</span></a>
+</div>
+
 <div class="clients">
 <h2>Setting up an OpenID Connect client?</h2>
 <p>Use this discovery URL. It lists the authorization, token and signing-key endpoints your client needs.</p>
@@ -106,6 +113,8 @@ footer a:hover{color:var(--teal);text-decoration:underline}
 <footer><div class="wrap">
 <a href="https://opteryx.app">opteryx.app</a>
 <a href="https://docs.opteryx.app">Documentation</a>
+<a href="https://docs.opteryx.app/docs/guides/running-a-query-via-the-api#1-get-an-access-token">Token guide</a>
+<a href="https://docs.opteryx.app/docs/guides/oidc-authentication">OIDC guide</a>
 <a href="https://status.opteryx.app">Status</a>
 <a href="/health">Service health</a>
 </div></footer>

@@ -164,6 +164,8 @@ def token_endpoint(
             base_url="https://authenticate.opteryx.app",
             subject=client_id,
             policies=policies,
+            session_id=user_data.get("session_id"),
+            sudo_until=user_data.get("sudo_until"),
         )
 
         # A refresh is an authentication, but it is NOT a sign-in — see

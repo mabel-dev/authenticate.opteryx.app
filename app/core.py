@@ -308,6 +308,14 @@ def get_authenticated_subject(authorization: Optional[str]) -> str:
 
     Raises HTTPException(401) if the token is missing, malformed, or invalid.
     """
+    return get_authenticated_claims(authorization)["sub"]
+
+
+def get_authenticated_claims(authorization: Optional[str]) -> dict:
+    """Validate a bearer JWT and return its claims.
+
+    Raises HTTPException(401) if the token is missing, malformed, or invalid.
+    """
     import jwt
 
     from app.keys import public_jwk_for_date
@@ -332,7 +340,8 @@ def get_authenticated_subject(authorization: Optional[str]) -> str:
         validate_kid(kid)
         pub_pem = verification_key(public_jwk_for_date(kid))
         claims = jwt.decode(token, pub_pem, algorithms=["RS256"], audience="opteryx")
-        return claims["sub"]
+        claims["sub"]  # a token that names nobody is invalid
+        return claims
     except HTTPException:
         raise
     except Exception as e:
@@ -390,6 +399,8 @@ def create_access_token(
     policies: Optional[list[list[str]]] = None,
     subject: Optional[str] = None,
     include_wildcard: bool = False,
+    session_id: Optional[str] = None,
+    sudo_until: Optional[int] = None,
 ) -> tuple[str, str]:
     """Create a JWT access token for a client.
 
@@ -402,6 +413,11 @@ def create_access_token(
             wildcard-principal ("*") grants reach this human's token, same as
             create_user_access_token. Leave False for client_credentials/service
             callers - see fetch_policies_for_principal's own docstring for why.
+        session_id: the sign-in session (refresh token `jti`) this token is
+            minted from, as the `sid` claim. Only for a person's own browser
+            session: having one is what lets a token enter sudo mode.
+        sudo_until: when that session's sudo mode ends (epoch seconds), if it is
+            in sudo mode - see app/sudo.py.
 
     Returns:
         tuple of (token, kid)
@@ -498,6 +514,10 @@ def create_access_token(
         "entitlement": entitlement,
         "policies": policies or [],
     }
+    if session_id:
+        payload["sid"] = session_id
+        if sudo_until and sudo_until > now.timestamp():
+            payload["sudo_until"] = sudo_until
 
     token = jwt.encode(payload, private_pem, algorithm="RS256", headers={"kid": kid})
     return token, kid
@@ -604,6 +624,7 @@ __all__ = [
     "_invalidate_client_record",
     "_billing_identity_for",
     "_detect_project",
+    "get_authenticated_claims",
     "get_authenticated_subject",
     "create_access_token",
     "create_user_access_token",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import secrets
+import uuid
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -229,7 +230,12 @@ def _complete_google_sign_in(
     base_url = "https://authenticate.opteryx.app"
 
     # Create JWT access token
-    access_token, _ = create_access_token(client_id, base_url, include_wildcard=True)
+    # One id for the session and the token minted with it, so the token can say
+    # which session it belongs to (`sid`).
+    session_id = str(uuid.uuid4())
+    access_token, _ = create_access_token(
+        client_id, base_url, include_wildcard=True, session_id=session_id
+    )
 
     # Create refresh token
     refresh_token_jwt, refresh_expires_in = create_refresh_token(
@@ -240,6 +246,7 @@ def _complete_google_sign_in(
             "ip": request.client.host if request.client else "",
         },
         remember_me=_remember_me_from_state(state),
+        session_id=session_id,
     )
 
     # Log token creation for debugging
@@ -443,7 +450,12 @@ def _complete_github_sign_in(
     base_url = "https://authenticate.opteryx.app"
 
     # Create JWT access token
-    access_token, _ = create_access_token(client_id, base_url, include_wildcard=True)
+    # One id for the session and the token minted with it, so the token can say
+    # which session it belongs to (`sid`).
+    session_id = str(uuid.uuid4())
+    access_token, _ = create_access_token(
+        client_id, base_url, include_wildcard=True, session_id=session_id
+    )
 
     # Create refresh token
     refresh_token_jwt, refresh_expires_in = create_refresh_token(
@@ -454,6 +466,7 @@ def _complete_github_sign_in(
             "ip": request.client.host if request.client else "",
         },
         remember_me=_remember_me_from_state(state),
+        session_id=session_id,
     )
 
     emit_sign_in(client_id, METHOD_GITHUB)
@@ -985,7 +998,12 @@ def microsoft_callback(
     base_url = "https://authenticate.opteryx.app"
 
     # Create JWT with same claims as /token endpoint
-    access_token_local, _ = create_access_token(client_id_found, base_url, include_wildcard=True)
+    # One id for the session and the token minted with it, so the token can say
+    # which session it belongs to (`sid`).
+    session_id = str(uuid.uuid4())
+    access_token_local, _ = create_access_token(
+        client_id_found, base_url, include_wildcard=True, session_id=session_id
+    )
     expires_at = int(
         (
             datetime.now(timezone.utc) + timedelta(seconds=ACCESS_TOKEN_EXPIRATION_SECONDS)
@@ -1001,6 +1019,7 @@ def microsoft_callback(
             "ip": request.client.host if request.client else "",
         },
         remember_me=_remember_me_from_state(state),
+        session_id=session_id,
     )
 
     emit_sign_in(client_id_found, METHOD_MICROSOFT)
