@@ -24,6 +24,8 @@ LINKS = {
     "openid_configuration": "/.well-known/openid-configuration",
     "jwks": "/jwks",
     "api_reference": "/docs",
+    "openapi": "/openapi.json",
+    "api_documentation": "https://docs.opteryx.app/docs/reference/api/authentication-api",
     "documentation": "https://docs.opteryx.app",
     "health": "/health",
 }
