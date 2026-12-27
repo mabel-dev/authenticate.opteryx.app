@@ -9,7 +9,7 @@ description = "Opteryx Authentication service"
 requires-python = '>=3.13'
 license = { file = "LICENSE" }
 dependencies = [
-    "fastapi==0.168.3",
+    "fastapi==0.168.5",
     # config, logging, preflight and audit.
     "opteryx-shared-services[web,secrets]>=0.3.6",
     "uvicorn[standard]==0.38.0",
