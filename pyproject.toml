@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "opteryx-authenticate"
 version = "0.0.2"
 description = "Opteryx Authentication service"
-requires-python = '>=3.13'
+requires-python = '>=3.14'
 license = { file = "LICENSE" }
 dependencies = [
     "fastapi==0.168.3",
@@ -49,7 +49,7 @@ ensure_newline_before_comments = true
 [tool.ruff]
 line-length = 100
 indent-width = 4
-target-version = 'py313'
+target-version = 'py314'
 
 [tool.ruff.format]
 docstring-code-format = true
