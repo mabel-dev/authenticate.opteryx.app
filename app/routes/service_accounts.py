@@ -10,8 +10,10 @@ why the fields they read are separate:
 
   - READ (list, get, patch): any active member of the billing account. Seeing
     a machine identity, and keeping its contact current, is maintenance.
-  - MANAGE (delete, and credentials in `routes/credentials.py`): the creator
-    or a `billing_admin`. Minting a credential is acquiring that account's
+  - MANAGE (delete, and credentials in `routes/credentials.py`): a
+    `billing_admin`, or the creator while they are still on the account and
+    still own the workspace it is named after, if any
+    (`service_accounts.may_manage`). Minting a credential is acquiring that account's
     grants, so this is the boundary that stops billing membership from
     becoming data access.
   - REPORT (the CSV): `billing_admin` only. It is a full map of every machine
@@ -58,6 +60,7 @@ _ERROR_STATUS = {
     # 503, not 500: nothing is broken, the billing service is unreachable and
     # the right response is to try again.
     "billing_unavailable": 503,
+    "catalog_unavailable": 503,
     "not_found": 404,
     "invalid_contact": 400,
 }
@@ -70,7 +73,9 @@ class CreateServiceAccountRequest(BaseModel):
             "The name, which becomes the principal string policies are written "
             "against. Shares one namespace with every other account, so it is "
             "first-come and case-insensitive: 4-64 characters, starting with a "
-            "letter, then letters, digits or underscores. Stored lowercase."
+            "letter, then letters, digits or underscores. Stored lowercase. A name "
+            "that starts with a workspace's name and an underscore is kept for that "
+            "workspace's owners."
         ),
     )
     description: Optional[str] = Field(
@@ -173,7 +178,7 @@ def _require_member(client_id: str, authorization: Optional[str], x_admin_token:
 
 
 def _require_manage(client_id: str, authorization: Optional[str], x_admin_token: Optional[str]):
-    """MANAGE access: the creator, or a billing_admin of the account.
+    """MANAGE access: `service_accounts.may_manage`.
 
     Not every member. A manager can mint a credential that authenticates as
     this principal, which inherits every grant the principal holds in
@@ -187,11 +192,14 @@ def _require_manage(client_id: str, authorization: Optional[str], x_admin_token:
     if x_admin_token:
         return _require_member(client_id, authorization, x_admin_token)
 
-    subject, account_id, role = _caller_account(authorization)
+    subject, account_id, _ = _caller_account(authorization)
     record = _resolve_in_account(client_id, account_id)
 
-    if role == "billing_admin" or service_accounts.record_created_by(record) == subject:
-        return record
+    try:
+        if service_accounts.may_manage(subject, client_id, record):
+            return record
+    except Exception as exc:
+        logger.warning(f"_require_manage: manager check failed for {client_id}: {exc}")
 
     raise HTTPException(
         status_code=403,

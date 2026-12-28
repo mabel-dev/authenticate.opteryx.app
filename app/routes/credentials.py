@@ -15,10 +15,8 @@ from app import federated_credentials
 from app.core import _get_client_record
 from app.core import _require_admin
 from app.core import get_authenticated_subject
-from app.core import _lookup_membership_in_account
 from app.service_accounts import is_service_account
-from app.service_accounts import record_created_by
-from app.service_accounts import resolve_account_id
+from app.service_accounts import may_manage
 
 logger = get_logger()
 
@@ -32,11 +30,11 @@ def _authorize_client_access(
 ) -> None:
     """Allow the client itself, a service account's manager, or an admin.
 
-    "Manager" is the creator or a `billing_admin` of the billing account the
-    service account belongs to - NOT every member of that account. Service
-    accounts are visible account-wide, but minting a credential for one is
-    acquiring whatever that principal can reach in policy.opteryx, and
-    `member` is the default role for anyone who accepts an invite. Widening
+    "Manager" is `service_accounts.may_manage`: a `billing_admin` of the billing
+    account the service account belongs to, or its creator while they are still
+    on that account - NOT every member of it. Service accounts are visible
+    account-wide, but minting a credential for one is acquiring whatever that
+    principal can reach in policy.opteryx, and `member` is the default role for anyone who accepts an invite. Widening
     this to match visibility would quietly make "invited to the billing
     account" equivalent to "holds every grant on it".
 
@@ -67,22 +65,13 @@ def _authorize_client_access(
         record = None
 
     if is_service_account(record):
-        if record_created_by(record) == subject:
-            return
-
         try:
-            account_id = resolve_account_id(record)
-            membership = (
-                _lookup_membership_in_account(subject, account_id) if account_id else None
-            )
+            if may_manage(subject, client_id, record):
+                return
         except Exception as exc:
             logger.warning(
-                f"_authorize_client_access: membership lookup failed for {client_id}: {exc}"
+                f"_authorize_client_access: manager check failed for {client_id}: {exc}"
             )
-            membership = None
-
-        if membership and membership.get("role") == "billing_admin":
-            return
 
     raise HTTPException(
         status_code=403, detail="not permitted to manage credentials for this client"

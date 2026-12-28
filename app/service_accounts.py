@@ -15,7 +15,9 @@ fields carry what used to be crammed into `owner`:
 
   - `account_id`  - the billing account. Determines who can SEE it.
   - `created_by`  - who made it. An audit fact, and one of the two identities
-                    allowed to manage it. Confers nothing else.
+                    allowed to manage it, for as long as they are still an
+                    active member of the account (see `may_manage`). Confers
+                    nothing else.
   - `contact`     - who to ask about it. Confers no authority at all; any
                     member of the account can reassign it, and it exists so
                     that a machine identity is never anonymous.
@@ -31,6 +33,11 @@ every human account, so `scanbot` is taken the moment anyone takes it. That
 keeps the principal a single opaque string - policy.opteryx, the `policies`
 claim and every downstream check treat `scanbot` exactly as they treat
 `justin`, and none of them need to learn what a service account is.
+
+The exception to first-come is a name that starts with a live workspace's name
+and an underscore: `acme_loader` is for whoever owns `acme`. Deleting a service
+account leaves its grants behind, so without this anyone could take a freed
+`acme_loader` and inherit what it could reach in a workspace that isn't theirs.
 
 Service accounts require a billing account. The creator must be an active
 member of one, and the service account is attached to that account as a
@@ -56,6 +63,7 @@ from google.api_core.exceptions import AlreadyExists
 
 from opteryx_shared_services.config import get_config
 from app.core import _get_accounts_firestore_client
+from app.core import _get_firestore_catalogs_client
 from app.core import _invalidate_client_record
 from app.core import _list_billing_admins
 from app.core import _lookup_billing_membership
@@ -63,6 +71,7 @@ from app.core import _lookup_membership_in_account
 from app.firestore_paths import auth_tokens_ref
 from app.firestore_paths import client_ref
 from app.firestore_paths import clients_ref
+from app.policies import fetch_policies_for_principal
 from opteryx_shared_services.logging import get_logger
 
 logger = get_logger()
@@ -169,6 +178,70 @@ def resolve_account_id(record: Optional[dict]) -> Optional[str]:
 
     membership = _lookup_billing_membership(created_by)
     return membership.get("_account_id") if membership else None
+
+
+def _is_live(workspace: str) -> bool:
+    """Whether `workspace` exists. Dropping one deletes its `$properties`."""
+    db = _get_firestore_catalogs_client()
+    return db.collection(workspace).document("$properties").get().exists
+
+
+def workspace_named_in(client_id: str) -> Optional[str]:
+    """The live workspace `client_id` is named after, if there is one.
+
+    `acme_eu_loader` is named after `acme_eu` if that exists, else `acme`. The
+    longest wins, so owning `acme` says nothing about `acme_eu`'s accounts.
+
+    Raises if the catalog can't be read. "I don't know" must not pass for "no
+    such workspace", so each caller refuses.
+    """
+    parts = client_id.lower().split("_")
+    for end in range(len(parts) - 1, 0, -1):
+        workspace = "_".join(parts[:end])
+        if _is_live(workspace):
+            return workspace
+    return None
+
+
+def owns_workspace(identity: str, workspace: str) -> bool:
+    """Whether `identity` owns the whole of `workspace`, from its grants now.
+
+    Owning one collection in it is not enough. A failed read comes back as no
+    policies, which is a no.
+    """
+    policies = fetch_policies_for_principal(_get_firestore_catalogs_client(), identity)
+    return any(
+        role == "owner" and (pattern or "").lower() == f"{workspace}.*" for role, pattern in policies
+    )
+
+
+def may_manage(subject: str, client_id: str, record: Optional[dict]) -> bool:
+    """Whether `subject` may delete this service account or manage its credentials.
+
+    The one rule for both, so the two routes can't drift apart. Either way the
+    caller must be an active member of the billing account it belongs to now:
+
+      - a `billing_admin`, which is what lets it outlive its creator;
+      - its creator, who must also still own the workspace if it is named after
+        one. Having made something is not a reason to keep it: a creator who
+        leaves would otherwise go on minting credentials for it for ever.
+
+    Which workspace was settled when it was made (`workspace` on the record), so
+    nobody can lock a creator out of `nightly_loader` by making a workspace
+    called `nightly` later. Records from before that field go by the name. Once
+    the workspace is dropped its grants are gone too, and the creator can tidy up.
+    """
+    account_id = resolve_account_id(record)
+    membership = _lookup_membership_in_account(subject, account_id) if account_id else None
+    if not membership:
+        return False
+    if membership.get("role") == "billing_admin":
+        return True
+    if record_created_by(record) != subject:
+        return False
+
+    workspace = record["workspace"] if "workspace" in record else workspace_named_in(client_id)
+    return not workspace or not _is_live(workspace) or owns_workspace(subject, workspace)
 
 
 def effective_contact(record: Optional[dict]) -> dict:
@@ -319,6 +392,21 @@ def create_service_account(
             "service accounts require an active billing account",
         )
 
+    try:
+        workspace = workspace_named_in(client_id)
+    except Exception as exc:
+        logger.warning(f"create_service_account: workspace lookup failed for {client_id}: {exc}")
+        raise ServiceAccountError(
+            "catalog_unavailable", "could not check the name; try again in a moment"
+        ) from exc
+    if workspace and not owns_workspace(owner, workspace):
+        # The rule, not the reason: naming the workspace would confirm it exists.
+        raise ServiceAccountError(
+            "name_taken",
+            f"'{client_id}' is not available. Names that start with a workspace's name "
+            "are kept for that workspace's owners.",
+        )
+
     db = _get_accounts_firestore_client()
 
     # Claimed before the identity exists, not after. The other order risks the
@@ -338,6 +426,8 @@ def create_service_account(
         # Persisted, not re-derived. See the module docstring for what
         # re-deriving cost.
         "account_id": account_id,
+        # The workspace it is named after, or None. See `may_manage`.
+        "workspace": workspace,
         # Starts as the creator because that is the only person known here.
         # It is an ordinary field from this point on - any member of the
         # account can reassign it, because it confers no authority.
