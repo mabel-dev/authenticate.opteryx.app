@@ -11,7 +11,7 @@ license = { file = "LICENSE" }
 dependencies = [
     "fastapi==0.168.3",
     # config, logging, preflight and audit.
-    "opteryx-shared-services[web,secrets]>=0.3.6",
+    "opteryx-shared-services[web,secrets]==0.3.14",
     "uvicorn[standard]==0.38.0",
     "pyjwt[crypto]==2.15.1",
     "cryptography==51.0.1",
@@ -35,6 +35,23 @@ dev = [
     "pytest-asyncio>=0.24",
     "httpx",
 ]
+
+# PyPI is for customers. Our services take every Opteryx package
+# from Artifact Registry, where the `gar-*` tags of its repo publish; a version may never be
+# on PyPI. `explicit`: this index serves the packages named below and nothing else, and they are
+# never looked for on PyPI.
+#
+# The index needs credentials: uv reads them from UV_INDEX_OPTERYX_WHEELS_USERNAME
+# (`oauth2accesstoken`) and UV_INDEX_OPTERYX_WHEELS_PASSWORD (`gcloud auth print-access-token`).
+# Install with uv: pip ignores [tool.uv.*] and would look for the pins on PyPI.
+[[tool.uv.index]]
+name = "opteryx-wheels"
+url = "https://us-east1-python.pkg.dev/mabeldev/opteryx-wheels/simple/"
+explicit = true
+authenticate = "always"
+
+[tool.uv.sources]
+opteryx-shared-services = { index = "opteryx-wheels" }
 
 [tool.isort]
 profile = "black"
